@@ -138,7 +138,7 @@ plans:
         title: TyAgents
         track: system
         summary: 旨在阶段性汇报项目功能与进度
-        link: TyAgents
-        label: TyAgents
+        link: 阶段性汇报及下阶段目标
+        label: 阶段性汇报及下阶段目标
         order: 6
     unlimited: true
