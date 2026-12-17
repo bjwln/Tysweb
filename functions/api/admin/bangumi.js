@@ -80,10 +80,11 @@ export async function onRequestPost(context) {
   if (action === 'item.catchup') {
     const id = Number(body.id);
     if (!id) return json({ error: 'missing id' }, 400);
-    const row = await db.prepare('SELECT total FROM bangumi_items WHERE id = ?1').bind(id).first();
+    const row = await db.prepare('SELECT total, latest_url, watched_url FROM bangumi_items WHERE id = ?1').bind(id).first();
     if (!row || !row.total) return json({ error: '该条目没有「更新至」数据' }, 400);
-    await db.prepare('UPDATE bangumi_items SET episode = ?2, updated_at = ?3 WHERE id = ?1')
-      .bind(id, row.total, Date.now()).run();
+    const watchedUrl = str(row.latest_url, 500) || str(row.watched_url, 500);
+    await db.prepare('UPDATE bangumi_items SET episode = ?2, watched_url = ?3, updated_at = ?4 WHERE id = ?1')
+      .bind(id, row.total, watchedUrl, Date.now()).run();
     return json({ ok: true, episode: row.total });
   }
 

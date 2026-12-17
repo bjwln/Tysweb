@@ -127,6 +127,16 @@ function epNo(title) {
   return Number.isFinite(n) && n > 0 && n < 3000 ? n : null;
 }
 
+// 同步进度:已看链接能解析出集数时以链接为准(允许纠正误写高的集数);
+// 没填链接或链接解析不出时,保留手动填写的「看完」。
+function reconcileEpisode(linkEp, storedEp) {
+  const hasLinkEp = linkEp != null && String(linkEp).trim() !== '';
+  const epLink = hasLinkEp ? Number(linkEp) : NaN;
+  const epStored = parseFloat(storedEp);
+  const epAuto = !isNaN(epLink) && epLink !== epStored;
+  return { epLink, epAuto, epNow: isNaN(epLink) ? epStored : epLink };
+}
+
 // 从一批标题里解析最大集数:强信号「第N集」,弱信号退化到首个数字(官方UP的
 // 分集标题通常带系列名,而搜索兜底里无系列名的标题不可靠,故本函数用于可信来源)
 // 含「预告」的标题不算正片集数(如「第N集预告」视频)
@@ -622,12 +632,7 @@ async function syncAll(dryRun) {
       if (r && r.total != null) {
         row.total = String(r.total);
         row.source = r.source;
-        // 「看完」取两个进度标记里更靠后的:手填/「追平」写入的 episode,与已看链接推出的集数。
-        // 已看链接更靠后 → 自动把「看完」补到链接处;库里更靠后(如点过追平但链接没更新)→ 保留库里的
-        const epLink = r.episode != null ? Number(r.episode) : NaN;
-        const epStored = parseFloat(item.episode);
-        const epAuto = !isNaN(epLink) && (isNaN(epStored) || epLink > epStored);
-        const epNow = epAuto ? epLink : epStored;
+        const { epLink, epAuto, epNow } = reconcileEpisode(r.episode, item.episode);
         // 未看 = 更新至 − 看完,与后台列表、线上追番页同一口径。
         // 不能用「比已看视频新的投稿条数」:合集/花絮/杂谈等非正片投稿都会被算成没看
         const totalNow = Number(row.total);
@@ -668,4 +673,4 @@ async function syncAll(dryRun) {
   return { results };
 }
 
-module.exports = { fetchTotal, syncAll, fetchUpInfo, fetchJson };
+module.exports = { fetchTotal, syncAll, fetchUpInfo, fetchJson, reconcileEpisode };
