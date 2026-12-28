@@ -4,14 +4,17 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>博客管理端</title>
-<link rel="stylesheet" href="/style.css?v=journal1">
+<link rel="stylesheet" href="/style.css?v=journal2">
 </head>
 <body>
 <div id="app">
   <header id="mobile-head"><button class="ghost" id="nav-open" aria-expanded="false" aria-controls="side" onclick="toggleSide(true)">☰ 菜单</button>博客管理端</header>
   <button id="nav-mask" aria-label="关闭导航" onclick="toggleSide(false)"></button>
   <aside id="side">
-    <div class="logo"><span>✦</span> ctyyy <small id="site-name">博客管理端</small></div>
+    <div class="logo">
+      <div class="logo-text"><span>✦</span> ctyyy <small id="site-name">博客管理端</small></div>
+      <button class="logo-publish" id="quick-publish" type="button" title="推送博客到 GitHub(等同于 publish-blog.bat)" onclick="quickPublish()">推送</button>
+    </div>
     <nav id="nav">
       <div class="group">概览</div>
       <a href="#/dashboard">工作台</a>
@@ -45,6 +48,6 @@
   <button onclick="doLogin()">进入</button>
 </div></div>
 <script src="/vendor/marked.min.js"></script>
-<script src="/app.js?v=journal1"></script>
+<script src="/app.js?v=journal3"></script>
 </body>
 </html>

@@ -1155,6 +1155,36 @@ async function doPublish() {
   }
 }
 
+// 侧边栏快捷推送:等同于 publish-blog.bat(git add → commit update → push),复用后台发布任务
+let quickPublishBusy = false;
+async function quickPublish() {
+  if (quickPublishBusy) return;
+  if (!(await confirmBox('确认推送博客?将把本地改动提交并推送到 GitHub(等同于 publish-blog.bat)。'))) return;
+  const btn = $('#quick-publish');
+  const label = btn ? btn.textContent : '';
+  quickPublishBusy = true;
+  if (btn) { btn.disabled = true; btn.textContent = '推送中…'; }
+  try {
+    const r = await api('/api/build/publish', { json: { message: 'update' } });
+    toast('推送任务已开始,正在等待最终结果…', 'ok');
+    const startedAt = r.task && r.task.startedAt;
+    let result = null;
+    for (let i = 0; i < 600; i++) {
+      const s = await api('/api/build/status');
+      if (s.task && s.task.startedAt === startedAt && (s.task.status === 'ok' || s.task.status === 'error')) { result = s.task.status; break; }
+      await new Promise(resolve => setTimeout(resolve, 1000));
+    }
+    if (result === 'ok') toast('推送完成:改动已推送到 GitHub', 'ok');
+    else if (result === 'error') toast('推送失败,请到「构建发布」查看任务日志', 'err');
+    else toast('推送任务仍在运行,请到「构建发布」查看任务日志', 'err');
+  } catch (e) {
+    toast('推送失败: ' + e.message, 'err');
+  } finally {
+    quickPublishBusy = false;
+    if (btn) { btn.disabled = false; btn.textContent = label; }
+  }
+}
+
 // ---------- 摸鱼页网址推荐 ----------
 let moyuLinksData = [];
 async function vMoyuLinks() {

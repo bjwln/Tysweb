@@ -21,7 +21,7 @@ block content
       section.j-list
         .j-heading
           h2= page.current === 1 ? '最近文章' : '往期文章'
-          a(href=url_for('/categories/')) 浏览分类 →
+          a(href=url_for('/categories/')) 浏览分类
         each post in page.posts.data
           - const category = post.categories && post.categories.first()
           article.j-entry
@@ -59,7 +59,7 @@ block content
         section
           .j-heading
             h2 文章分类
-            a(href=url_for('/tags/')) 所有标签 →
+            a(href=url_for('/tags/')) 所有标签
           each cat in site.categories.toArray()
             a.j-cat(href=url_for(cat.path))
               span= cat.name
