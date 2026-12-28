@@ -12,7 +12,7 @@ html(lang=config.language data-theme=theme.display_mode class=htmlClassHideAside
   head
     include ./head.pug
     if isJournal
-      link(rel='stylesheet' href=url_for('/css/journal.css'))
+      link(rel='stylesheet' href=url_for('/css/journal.css' + (page.type === 'research' ? '?v=chart2' : '')))
   body(class=isJournal ? 'journal' : '')
     !=partial('includes/loading/index', {}, {cache: true})
 

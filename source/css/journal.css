@@ -164,13 +164,55 @@ body.journal {
 .journal #content-inner .j-tabs :is([aria-selected=true],[aria-pressed=true]) { color: var(--gold); font-weight: 600; border-color: currentColor; }
 .j-tabs span { margin-left: 8px; font-size: 13px; }
 .j-lab .research-chart-section:not(.is-active) { display: none; }
-.j-lab .j-columns { margin-top: 24px; }
-.j-lab .j-timeline .j-entry { position: relative; padding-left: 18px; }
-.j-lab .j-timeline .j-entry::before { content: ''; position: absolute; left: 0; top: 28px; width: 6px; height: 6px; border-radius: 50%; background: var(--gold); }
-.journal #content-inner .j-lab .j-profile h2 { margin: 8px 0; }
-.j-tracks details { border-bottom: 1px solid var(--rule); }
-.j-side summary { padding: 12px 0; }
-.j-tracks a { display: block; font-size: 14px; margin: 0 0 12px; overflow-wrap: anywhere; }
+
+/* 科研计划和累计折线图 */
+.j-lab-head, .j-chart-head, .j-day-nav, .j-records-head, .j-filters { display: flex; align-items: center; gap: 12px; }
+.j-lab-head { justify-content: space-between; align-items: flex-end; flex-wrap: wrap; margin: 4px 0 24px; }
+.journal #content-inner .j-lab h1 { margin: 6px 0 0; font-size: clamp(26px, 2.6vw, 36px); }
+.j-overview { display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(330px, 1fr); background: var(--surface); border-radius: 16px; padding: 24px 28px; gap: 28px; }
+.j-chart { min-width: 0; }
+.j-chart-head { font-size: 14px; color: var(--sub); gap: 8px; }
+.journal #content-inner .j-chart-head h2 { color: var(--ink); font-size: 17px; }
+.j-chart-head strong { color: var(--gold); font-size: 25px; line-height: 1.4; margin-left: 4px; }
+.j-chart-head a { margin-left: auto; }
+.j-plot { position: relative; margin: 32px 20px 30px 32px; --plot-height: 172px; height: var(--plot-height); color: var(--link); font-variant-numeric: tabular-nums; }
+.j-plot svg { position: absolute; width: 100%; height: 100%; inset: 0; overflow: visible; }
+.j-guide, .j-target { position: absolute; width: 100%; border-top: 1px solid var(--rule); }
+.j-guide span, .j-tick, .j-target span { font-size: 12px; color: var(--sub); position: absolute; white-space: nowrap; }
+.j-guide span { right: calc(100% + 12px); transform: translateY(-50%); }
+.j-tick { bottom: -30px; transform: translateX(-50%); }
+.j-target { border-top: 1px dashed var(--sub); }
+.j-target span { bottom: 4px; }
+.j-point { position: absolute; width: 28px; height: 28px; margin: -14px; padding: 0; display: grid; place-items: center; border-radius: 50%; }
+/* 圆点高于相邻按钮的透明点击区域，密集日期也能点中圆心。 */
+.j-point::before { content: ""; z-index: 1; box-sizing: border-box; width: 12px; height: 12px; background: var(--surface); border: 2px solid var(--link); border-radius: 50%; }
+.j-point[aria-pressed=true]::after { content: ""; position: absolute; top: 50%; height: calc(var(--plot-height) * var(--height)); border-left: 1px dashed var(--gold); opacity: .65; pointer-events: none; }
+.j-point[aria-pressed=true]::before { background: var(--gold); border-color: var(--surface); width: 15px; height: 15px; box-shadow: 0 0 0 4px color-mix(in srgb,var(--gold) 25%, transparent); }
+.j-selection { padding-left: 26px; border-left: 1px solid var(--rule); min-width: 0; }
+.j-day-nav { gap: 6px; color: var(--gold); font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.j-day-nav span { margin-right: auto; margin-left: 5px; font-size: 12px; color: var(--sub); font-weight: 400; }
+.j-day-nav button { width: 34px; height: 34px; border-radius: 50%; background: var(--paper); }
+.journal #content-inner .j-day-nav button:disabled { opacity: .38; cursor: default; }
+.j-day { max-height: 244px; overflow-y: auto; scrollbar-width: thin; }
+.j-note { display: block; padding: 10px 2px; }
+.j-note + .j-note { border-top: 1px solid var(--rule); }
+.j-note .j-meta { font-size: 12px; margin: 0; }
+.journal #content-inner .j-note h3 { font-size: 17px; margin: 2px 0; }
+.j-note h3::after { content: " ↗"; color: var(--link); font-size: 14px; }
+.journal #content-inner .j-note p { font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.journal #content-inner .j-note:only-child p { -webkit-line-clamp: 5; margin-top: 8px; }
+.j-records-head { margin: 30px 0 12px; gap: 24px; flex-wrap: wrap; }
+.j-filters { font-size: 14px; gap: 16px; }
+.journal #content-inner .j-records-head button { min-height: 38px; font-size: 14px; }
+.journal #content-inner .j-records-head :is([aria-pressed=true], button:hover) { color: var(--gold); }
+.j-order { margin-left: auto; }
+.j-record { display: grid; grid-template-columns: 96px 78px minmax(0, 1fr) auto; align-items: center; gap: 16px; padding: 19px 0; border-top: 1px solid var(--rule); position: relative; }
+.j-record time, .j-topic { font-size: 14px; color: var(--sub); font-variant-numeric: tabular-nums; }
+.j-topic { color: var(--gold); }
+.j-record .j-meta { margin: 0; }
+.j-record a::after { content: ""; position: absolute; inset: 0; }
+.journal #content-inner .j-record h3 { font-size: 17px; }
+.journal #content-inner .j-record p { margin-top: 3px; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .j-meter { overflow: hidden; height: 5px; border-radius: 4px; background: var(--rule); margin: 12px 0 7px; }
 .j-meter span { display: block; height: 100%; background: var(--gold); }
 .j-progress strong { font-weight: 500; color: var(--gold); }
@@ -186,7 +228,10 @@ body.journal {
 .j-show-foot details[open] { flex-basis: 100%; }
 .j-show-foot p { margin-top: 6px; overflow-wrap: anywhere; }
 @media (max-width: 900px) {
-  .j-columns, .j-shows { grid-template-columns: minmax(0,1fr); }
+  .j-columns, .j-shows, .j-overview { grid-template-columns: minmax(0,1fr); }
+  .j-selection { border-left: 0; border-top: 1px solid var(--rule); padding: 14px 0 0; }
+  .j-plot { --plot-height: 160px; }
+  .j-record { grid-template-columns: 88px 62px minmax(0, 1fr) auto; gap: 12px; }
   .j-daily-grid { column-gap: 15px; }
   .j-daily-grid section + section { padding-left: 15px; }
   .j-cover { max-width: 190px; }
@@ -204,6 +249,17 @@ body.journal {
   .j-daily-grid { grid-template-columns: minmax(0,1fr); gap: 12px; padding-top: 12px; }
   .j-daily-grid section + section { padding: 10px 0 0; border: 0; border-top: 1px solid var(--rule); }
   .j-daily-grid [aria-live] { line-height: 2.15; }
+  .j-lab-head { margin-bottom: 16px; }
+  .j-overview { padding: 16px; gap: 20px; }
+  .j-plot { margin: 26px 16px 28px 24px; }
+  .j-plot .j-tick:nth-of-type(even):not(:last-of-type) { display: none; }
+  .j-records-head { gap: 0 6px; margin-top: 20px; }
+  .j-records-head h2 { width: 100%; }
+  .j-record { grid-template-columns: auto 1fr auto; gap: 6px 14px; padding: 15px 0; }
+  .j-record > div:not(.j-meta) { grid-row: 2; grid-column: 1/-1; }
+  .j-record .j-meta { grid-area: 1/3; gap: 6px; }
+  .j-record time, .j-topic { font-size: 13px; }
+  .journal #content-inner .j-record p { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
   .j-columns { margin-top: 26px; }
   .j-list { gap: 12px; }
   .j-list .j-entry { padding: 14px; gap: 10px; }
@@ -216,6 +272,10 @@ body.journal {
   .j-progress { font-size: 13px; flex-wrap: wrap; gap: 5px; }
   .j-show-foot { gap: 8px 20px; }
   .j-show-foot :is(a,summary) { padding: 8px 0; }
+}
+@media (max-width: 430px) {
+  .j-day-nav { gap: 3px; font-size: 14px; }
+  .j-day { max-height: none; }
 }
 @media (max-width: 385px) {
   .j-daily #mb-date { display: none; }

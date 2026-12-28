@@ -1,8 +1,3 @@
-.j-intro
-  span.j-eyebrow 科研手记　/　TyAgents
-  h1 多智能体与医学会诊
-  p 不同专科的意见发生冲突时，怎样保留证据、记录分歧，形成可追溯的会诊结论？
-
 .j-lab
   - const research = site.data.research || {}
   - const researchPosts = site.posts.filter(post => post.research).sort('-date').toArray()
@@ -17,79 +12,134 @@
   -     return dateDiff || (Number(a.order) || 0) - (Number(b.order) || 0)
   -   }).map(item => {
   -     const linkedPost = linkedPostFor(researchPosts, item.link)
-  -     return { item, href: linkedPost ? url_for(linkedPost.path) : (/^(?:https?:\/\/|\/)/.test(item.link) ? url_for(item.link) : ''), title: item.label || (linkedPost ? linkedPost.title : item.title), trackLabel: trackLabel(item.track), dateStr: item.date ? date(item.date, 'YYYY-MM-DD') : '', planned: item.status === 'planned', linked: Boolean(linkedPost) }
+  -     const title = item.label || (linkedPost ? linkedPost.title : item.title)
+  -     const summary = [item.summary, linkedPost?.description].find(text => text && text !== title)
+  -     const href = linkedPost ? url_for(linkedPost.path) : (/^(?:https?:\/\/|\/)/.test(item.link) ? url_for(item.link) : '')
+  -     const dateStr = item.date ? date(item.date, 'YYYY-MM-DD') : ''
+  -     return { item, title, summary, href, dateStr, trackLabel: trackLabel(item.track), planned: item.status === 'planned', linked: Boolean(linkedPost) }
   -   })
   -   const unlimited = Boolean(plan.unlimited)
   -   const recorded = items.filter(point => point.linked && point.item.date && !point.planned)
   -   const completed = recorded.length
   -   const total = unlimited ? 0 : Number(plan.total) || 0
-  -   const percent = total ? Math.min(100, Math.round(completed / total * 100)) : 0
   -   const planPost = linkedPostFor(researchPosts, plan.plan_link)
   -   const planHref = planPost ? url_for(planPost.path) : (/^(?:https?:\/\/|\/)/.test(plan.plan_link) ? url_for(plan.plan_link) : '')
-  -   const chartPoints = recorded.map(point => ({ date: point.dateStr, title: point.title, href: point.href, track: point.item.track || '', trackLabel: point.trackLabel }))
-  -   return { plan, items, unlimited, completed, total, percent, planHref, chartPoints }
+  -   const days = []
+  -   recorded.forEach((point, index) => {
+  -     if (days.at(-1)?.date !== point.dateStr) days.push({ date: point.dateStr, posts: [] })
+  -     const day = days.at(-1)
+  -     day.posts.unshift(point)
+  -     day.count = index + 1
+  -   })
+  -   return { plan, items, unlimited, completed, total, planHref, days, unit: plan.unit || '条' }
   - })
+  - chartData.sort((a,b) => (b.days.at(-1)?.date || '').localeCompare(a.days.at(-1)?.date || ''))
 
-  - chartData.sort((a,b) => (b.chartPoints.at(-1)?.date || '').localeCompare(a.chartPoints.at(-1)?.date || ''))
-  .j-tabs(role="tablist" aria-label="研究计划")
-    each task, i in chartData
-      button.research-task-tab(type="button" role="tab" data-plan=task.plan.key aria-controls='plan-'+task.plan.key aria-selected=i === 0 ? 'true' : 'false')
-        = task.plan.title
-        span= task.unlimited ? task.completed : task.completed + ' / ' + task.total
+  header.j-lab-head
+    div
+      span.j-eyebrow 科研手记　/　TyAgents
+      h1 多智能体与医学会诊
+    .j-tabs(role="tablist" aria-label="研究计划")
+      each task, i in chartData
+        button.research-task-tab(type="button" role="tab" data-plan=task.plan.key aria-controls='plan-'+task.plan.key aria-selected=i === 0 ? 'true' : 'false' tabindex=i === 0 ? 0 : -1)
+          = task.plan.title
+          span= task.total ? task.completed + ' / ' + task.total : task.completed
+
   each chart, i in chartData
     section.research-chart-section(id='plan-'+chart.plan.key class=i===0 ? 'is-active' : '' data-plan-section=chart.plan.key role='tabpanel' aria-label=chart.plan.title)
-      .j-columns
-        .j-research-feed
-          .j-heading
-            h2= chart.unlimited ? '项目进展' : '阅读笔记'
-            button.j-order(type="button") 最新在前 ↓
-          .j-timeline
-            each point in chart.items.slice().reverse()
-              article.j-entry
-                div
-                  .j-meta
-                    if point.dateStr
-                      time(datetime=point.dateStr)= point.dateStr
-                    if point.trackLabel
-                      span= point.trackLabel
-                    if point.planned
-                      span 规划中
-                    if point.linked
-                      span(data-pv-path=point.href)
-                  h3
-                    if point.href
-                      a(href=point.href)= point.title
-                    else
-                      = point.title || point.item.link || '待补充'
-                  if point.item.summary
-                    p= point.item.summary
-            else
-              p 暂无记录
-        aside.j-side
-          .j-profile
-            span.j-eyebrow= chart.unlimited ? '研究记录' : '阅读计划'
-            h2= chart.plan.title
-            if chart.plan.goal && chart.plan.goal !== '起步时期'
-              p= chart.plan.goal
-            if chart.total
-              .j-meter
-                span(style='width:'+chart.percent+'%')
-            p= '已整理 ' + chart.completed + (chart.total ? ' / ' + chart.total : '') + ' ' + (chart.plan.unit || '条')
-            if chart.planHref
-              a.j-action(href=chart.planHref) 查看规划 →
-          if !chart.unlimited
-            details.j-curve
-              summary 累计阅读记录
-              .research-linechart-body
-                script(type='application/json' class='research-linechart-data')!= JSON.stringify({ total: chart.total, points: chart.chartPoints }).replace(/</g, '\\u003c')
-          if (chart.plan.tracks || []).length
-            .j-tracks
-              h2 按方向浏览
-              each track in chart.plan.tracks
-                - const filtered = chart.items.filter(p => p.item.track === track.key && p.href)
-                if filtered.length
-                  details
-                    summary= track.axis_label + ' · ' + filtered.length
-                    each record in filtered.reverse()
-                      a(href=record.href)= record.title
-  script(src=url_for('/js/research-tasks.js?v=journal1') defer)
+      if chart.days.length
+        .j-overview
+          .j-chart
+            .j-chart-head
+              h2= chart.unlimited ? '累计进展' : '累计阅读'
+              strong= chart.completed
+              span= (chart.total ? '/ ' + chart.total + ' ' : '') + chart.unit
+              if chart.planHref
+                a(href=chart.planHref) 查看规划 →
+            - const maximum = Math.max(chart.total, chart.completed)
+            - const step = Math.ceil(maximum / 5)
+            - const ceiling = Math.ceil(maximum / step) * step
+            - const first = Date.parse(chart.days[0].date)
+            - const range = Date.parse(chart.days.at(-1).date) - first
+            - const points = chart.days.map(day => ({ x: range ? (Date.parse(day.date) - first) / range * 100 : 50, y: 100 - day.count / ceiling * 100 }))
+            - const line = points.map(p => p.x + ',' + p.y).join(' ')
+            - const fill = 'area-' + i
+            .j-plot(role="group" aria-label="按日期查看累计记录和当天文章")
+              each n in Array.from({length: ceiling / step + 1}, (_, n) => n * step)
+                .j-guide(style='bottom:'+n / ceiling * 100+'%')
+                  span= n
+              if range
+                svg(viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true")
+                  defs
+                    linearGradient(id=fill x1="0" y1="0" x2="0" y2="1")
+                      stop(offset="0%" stop-color="currentColor" stop-opacity=".23")
+                      stop(offset="100%" stop-color="currentColor" stop-opacity=".01")
+                  polygon(points='0,100 ' + line + ' 100,100' fill='url(#'+fill+')')
+                  polyline(points=line fill="none" stroke="currentColor" stroke-width="2.5" vector-effect="non-scaling-stroke" stroke-linejoin="round")
+              if chart.total
+                .j-target(style='bottom:'+chart.total / ceiling * 100+'%')
+                  span= '目标 ' + chart.total
+              - const intervals = Math.min(4, range / 86400000)
+              each tick in Array.from({length: intervals+1}, (_, n) => n)
+                - const tickDate = first + (intervals ? Math.round(range / 86400000 * tick / intervals) * 86400000 : 0)
+                - const x = range ? (tickDate - first) / range * 100 : 50
+                span.j-tick(style='left:'+x+'%')= new Date(tickDate).toISOString().slice(5,10).replace('-', '/')
+              each day, j in chart.days
+                - const point = points[j]
+                - const count = '累计 ' + day.count + ' ' + chart.unit
+                button.j-point(
+                  type="button" data-date=day.date data-count=count
+                  style='left:'+point.x+'%;top:'+point.y+'%;--height:'+(100-point.y)/100
+                  aria-pressed=j===chart.days.length-1 ? 'true' : 'false'
+                  aria-label=day.date+'，'+count+'，当天 '+day.posts.length+' 篇'
+                  aria-controls='day-'+i+'-'+j)
+          aside.j-selection(aria-label="当日文章")
+            .j-day-nav
+              time(datetime=chart.days.at(-1).date)= chart.days.at(-1).date
+              span= '累计 ' + chart.completed + ' ' + chart.unit
+              button(type="button" aria-label="上一个记录日" disabled=chart.days.length===1) ←
+              button(type="button" aria-label="下一个记录日" disabled) →
+            div(aria-live="polite")
+              each day, j in chart.days
+                .j-day(id='day-'+i+'-'+j hidden=j!==chart.days.length-1)
+                  each point in day.posts
+                    a.j-note(href=point.href)
+                      .j-meta
+                        span= point.trackLabel || '科研文章'
+                        span(data-pv-path=point.href)
+                      h3= point.title
+                      if point.summary
+                        p= point.summary
+      if chart.plan.goal && chart.plan.goal !== '起步时期'
+        p= chart.plan.goal
+      .j-records-head
+        h2= chart.unlimited ? '项目记录' : '阅读笔记'
+        .j-filters(role="group" aria-label="按方向筛选文章")
+          button(type="button" data-track="" aria-pressed="true") 全部
+          each track in (chart.plan.tracks || [])
+            if chart.items.some(p => p.item.track === track.key)
+              button(type="button" data-track=track.key aria-pressed="false")= track.axis_label
+        button.j-order(type="button") 最新在前 ↓
+      .j-timeline
+        each point in chart.items.slice().reverse()
+          article.j-record(data-track=point.item.track)
+            time(datetime=point.dateStr)= point.dateStr || '日期待定'
+            span.j-topic= point.trackLabel
+            div
+              h3
+                if point.href
+                  a(href=point.href)= point.title
+                else
+                  = point.title || point.item.link || '待补充'
+              if point.summary
+                p= point.summary
+            .j-meta
+              if point.planned
+                span 规划中
+              if point.linked
+                span(data-pv-path=point.href)
+              if point.href
+                span(aria-hidden="true") →
+        else
+          p 暂无记录
+  script(src=url_for('/js/research-tasks.js?v=chart2') defer)
