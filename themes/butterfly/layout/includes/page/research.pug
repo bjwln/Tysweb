@@ -3,6 +3,8 @@
   - const researchPosts = site.posts.filter(post => post.research).sort('-date').toArray()
   - const plans = research.plans || []
   - const linkedPostFor = (posts, title) => posts.find(post => post.title === title)
+  - const CN_DIGITS = '零一二三四五六七八九'
+  - const cnCount = n => n < 10 ? CN_DIGITS[n] : n < 100 ? (Math.floor(n / 10) > 1 ? CN_DIGITS[Math.floor(n / 10)] : '') + '十' + (n % 10 ? CN_DIGITS[n % 10] : '') : String(n)
 
   - const chartData = plans.map(plan => {
   -   const tracks = plan.tracks || []
@@ -51,9 +53,10 @@
         .j-overview
           .j-chart
             .j-chart-head
-              h2= chart.unlimited ? '累计进展' : '累计阅读'
-              strong= chart.completed
-              span= (chart.total ? '/ ' + chart.total + ' ' : '') + chart.unit
+              h2= chart.unlimited ? '共' + cnCount(chart.completed) + chart.unit : '累计阅读'
+              if !chart.unlimited
+                strong= chart.completed
+                span= '/ ' + chart.total + ' ' + chart.unit
               if chart.planHref
                 a(href=chart.planHref) 查看规划 →
             - const maximum = Math.max(chart.total, chart.completed)
