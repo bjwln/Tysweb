@@ -37,10 +37,12 @@ async function main() {
     check('paper-app not in publish whitelist', !build.BLOG_PATHS.includes('paper-app'));
     check('admin config is in publish whitelist', build.BLOG_PATHS.includes('_admin-config.yml'));
 
-    await fs.writeFile(path.join(dir, 'source', 'eol.md'), 'same content\r\n');
+    check('clean dashboard shows zero changes', await build.localChangeCount(dir) === 0);
 
     await fs.writeFile(path.join(dir, 'source', 'a.md'), 'blog change\n');
     await fs.writeFile(path.join(dir, 'paper-app', 'a.txt'), 'standalone change\n');
+    check('dashboard only counts blog changes', await build.localChangeCount(dir) === 1);
+    await fs.writeFile(path.join(dir, 'source', 'eol.md'), 'same content\r\n');
     const statusBefore = await git(dir, 'status', '--porcelain');
     check('line-ending-only change is detected by status', statusBefore.includes('paper-app/a.txt'), statusBefore);
     const first = await build.commitBlogChanges('blog only', () => {}, dir);

@@ -90,14 +90,29 @@ const ROUTES = [
   [/^#\/settings$/, () => vSettings()],
 ];
 
+function toggleSide(open) {
+  $('#app').classList.toggle('nav-open', open);
+  $('#nav-open').setAttribute('aria-expanded', String(open));
+  if (open) ($('#nav a.active') || $('#nav a')).focus();
+  else if ($('#side').contains(document.activeElement)) $('#nav-open').focus();
+}
+$('#nav').addEventListener('click', () => toggleSide(false));
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && $('#app').classList.contains('nav-open')) toggleSide(false);
+});
+
 async function route() {
   clearPoll();
+  bgRpClose();
+  if (document.getElementById('bg-modal')) bgCloseForm();
   const hash = location.hash || '#/dashboard';
   for (const [re, fn] of ROUTES) {
     const m = re.exec(hash);
     if (m) {
       const seg = hash.split('/')[1];
-      document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('active', a.getAttribute('href') === '#' + hash.split('/').slice(0, 2).join('/')));
+      const selected = ({ post: 'posts', draft: 'drafts', page: 'pages' })[seg] || seg;
+      document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('active', a.getAttribute('href') === '#/' + selected));
+      main().scrollTop = 0;
       try { await fn(m); } catch (e) { if (e.message !== '需要登录') console.error(e); }
       return;
     }
@@ -108,16 +123,38 @@ window.addEventListener('hashchange', route);
 
 // ---------- 仪表盘 ----------
 async function vDashboard() {
+  main().innerHTML = '<div class="empty">正在读取工作台…</div>';
   const d = await api('/api/dashboard');
+  if (location.hash && location.hash !== '#/dashboard') return;
+  const edits = d.recentEdits || d.recent;
+  const last = edits[0];
   const cfCards = d.cfError
     ? `<div class="card"><div class="num warn">未连接</div><div class="lbl"><a href="#/settings">${esc(d.cfError)}</a></div></div>`
     : `<div class="card"><div class="num">${d.totalPv ?? '-'}</div><div class="lbl">总浏览量 PV</div></div>
        <div class="card"><div class="num">${d.totalUv ?? '-'}</div><div class="lbl">访客数 UV</div></div>
        <div class="card"><div class="num">${d.commentCount ?? '-'}</div><div class="lbl">评论总数</div></div>`;
   main().innerHTML = `
-    <div class="page-head"><h2>仪表盘</h2><div class="spacer"></div>
+    <div class="page-head"><h2>工作台</h2><div class="spacer"></div>
       <button onclick="newPostDialog()">＋ 新建文章</button>
       <button class="ghost" onclick="location.hash='#/build'">🚀 构建发布</button></div>
+    <div class="desk-grid">
+      <section class="panel"><div class="page-head"><h2>最近编辑</h2><div class="spacer"></div>
+        ${last ? `<a href="#/${last.kind || 'post'}/${enc(last.slug)}">继续写作 →</a>` : ''}</div>
+        ${edits.map(p => `<a class="desk-line" href="#/${p.kind || 'post'}/${enc(p.slug)}">
+        <span>${esc(p.title)}<small>${p.kind === 'draft' ? '草稿' : p.research ? '科研文章' : '文章'} · ${p.words} 字</small></span>
+        <small>${esc(fmtTime(p.mtime).slice(5))}</small></a>`).join('') || '<p class="muted">还没有文章</p>'}
+      </section>
+      <aside><section class="panel"><h3>本地内容</h3>
+        <a href="#/drafts" class="desk-line">草稿箱 <strong>${d.drafts}</strong></a>
+        <a href="#/research" class="desk-line">科研记录 <span>管理 →</span></a>
+        <a href="#/build" class="desk-line">博客未提交文件 <strong>${d.changes ?? '查看'}</strong></a></section>
+        <section class="panel"><h3>线上动态</h3>
+        <a href="#/bangumi" class="desk-line">追番有更新 <strong>${d.watchUpdates ?? '查看'}</strong></a>
+        <a href="#/comments" class="desk-line">全部评论 <strong>${d.commentCount ?? '查看'}</strong></a>
+        <a href="#/stats" class="desk-line">流量统计 <span>查看 →</span></a></section>
+      </aside>
+    </div>
+    <details class="dashboard-stats"><summary>网站统计与热门文章</summary>
     <div class="cards">
       <div class="card"><div class="num">${d.posts}</div><div class="lbl">文章</div></div>
       <div class="card"><div class="num">${d.drafts}</div><div class="lbl">草稿</div></div>
@@ -127,16 +164,11 @@ async function vDashboard() {
       <div class="card"><div class="num">${d.trash}</div><div class="lbl">回收站</div></div>
       ${cfCards}
     </div>
-    <div class="two-col">
-      <div class="panel"><h3>最近文章</h3>
-        <table><thead><tr><th>标题</th><th>日期</th><th>字数</th></tr></thead><tbody>
-        ${d.recent.map(p => `<tr><td><a href="#/post/${enc(p.slug)}">${esc(p.title)}</a></td><td class="muted">${esc(p.date)}</td><td class="muted">${p.words}</td></tr>`).join('')}
-        </tbody></table></div>
       <div class="panel"><h3>浏览量 TOP8 <a class="muted" style="float:right;font-size:12px" href="#/stats">全部 →</a></h3>
         ${d.topPosts.length ? `<table><thead><tr><th>页面</th><th>PV</th><th>UV</th></tr></thead><tbody>
         ${d.topPosts.map(p => `<tr><td><code>${esc(p.path)}</code></td><td>${p.pv}</td><td>${p.uv}</td></tr>`).join('')}
         </tbody></table>` : '<div class="empty">暂无数据(需在设置中配置 Cloudflare Token)</div>'}</div>
-    </div>`;
+    </details>`;
 }
 
 // ---------- 新建文章 ----------
@@ -188,7 +220,7 @@ async function vPosts(kind) {
       <select onchange="filterPosts('${kind}')"><option value="">全部标签</option>${tags.map(t => `<option>${esc(t)}</option>`).join('')}</select>
       <select onchange="filterPosts('${kind}')"><option value="">全部分类</option>${cats.map(c => `<option>${esc(c)}</option>`).join('')}</select>
       <span class="muted" id="post-count"></span></div>
-    <div class="panel" style="padding:0"><table><thead>
+    <div class="panel" style="padding:0"><table class="post-list"><thead>
       <tr><th>标题</th><th>日期</th><th>标签</th><th>分类</th><th>字数</th><th>标记</th><th style="width:220px">操作</th></tr>
     </thead><tbody id="post-rows"></tbody></table></div>`;
   renderPostRows(kind, postCache);
@@ -198,11 +230,11 @@ function renderPostRows(kind, list) {
     const fk = kind === 'draft' ? 'draft' : 'post';
     return `<tr>
     <td><a href="#/${fk}/${enc(p.slug)}">${esc(p.title)}</a>${p.parseError ? ' <span class="muted">⚠️</span>' : ''}${p.folder ? ` <span class="chip" title="所在文件夹">📁 ${esc(p.folder)}</span>` : ''}</td>
-    <td class="muted">${esc(p.date)}</td>
+    <td class="muted">${esc(p.date).slice(0,10)}</td>
     <td>${p.tags.map(t => `<span class="chip">${esc(t)}</span>`).join(' ')}</td>
     <td class="muted">${esc(p.categories.join(', '))}</td>
     <td class="muted">${p.words}</td>
-    <td>${p.research ? `<span class="chip">research:${esc(p.research)}</span>` : ''}${p.sticky ? `<span class="chip">置顶${p.sticky}</span>` : ''}${p.mathjax ? '<span class="chip">公式</span>' : ''}</td>
+    <td>${p.research ? `<span class="chip">科研 · ${esc(p.research)}</span>` : ''}${p.sticky ? `<span class="chip">置顶${p.sticky}</span>` : ''}${p.mathjax ? '<span class="chip">公式</span>' : ''}</td>
     <td>${kind === 'draft' ? `<button class="small" onclick="publishDraft('${esc(p.slug)}')">发布</button>` : ''}
         <button class="small ghost" onclick="location.hash='#/${fk}/${enc(p.slug)}'">编辑</button>
         <button class="small ghost" onclick="movePostPrompt('${fk}','${esc(p.slug)}','${esc(p.folder || '')}')">移动</button>
@@ -255,23 +287,30 @@ async function vPostEdit(kind, slug) {
       <span class="muted" style="font-size:12px" id="ed-path">${esc(p.dir)}/${esc(p.file || slug + '.md')}</span>
       <div class="spacer"></div>
       <span class="muted" id="ed-words"></span>
-      <button class="ghost" onclick="togglePreview()" id="btn-preview">👁 预览中</button>
-      <button onclick="savePost(false)">💾 保存 (Ctrl+S)</button></div>
+      <span id="ed-state">本地文件</span>
+      <button class="ghost" id="ed-options" aria-expanded="false" aria-controls="ed-fields" onclick="toggleFields()">发布设置</button>
+      <button class="ghost" onclick="togglePreview()" id="btn-preview">隐藏预览</button>
+      <button onclick="savePost(false)">保存到本地</button></div>
     <div id="ed-warn"></div>
     ${p.parseError ? `<div class="errbox">frontmatter 解析失败:${esc(d.__parseError)}<br>请先手动修复 YAML,否则保存可能丢失 frontmatter。</div>` : ''}
-    <div class="panel">
-      <div class="fm-grid">
-        <label class="wide">标题 *<input id="f-title" value="${esc(d.title || '')}"></label>
+    <div class="panel writing">
+      <input id="f-title" aria-label="标题" placeholder="文章标题" value="${esc(d.title || '')}">
+      <aside id="ed-fields" hidden>
+        <div class="fm-grid">
+        <label>文章摘要<textarea id="f-desc" placeholder="选填，首页列表不显示">${esc(d.description || '')}</textarea></label>
         <label>日期<input type="datetime-local" id="f-date" value="${dtToLocal(d.date)}" step="1"></label>
         <label>标签(逗号分隔)<input id="f-tags" value="${esc((Array.isArray(d.tags) ? d.tags : d.tags ? [d.tags] : []).join(', '))}"></label>
         <label>分类(逗号分隔)<input id="f-cats" value="${esc((Array.isArray(d.categories) ? d.categories : d.categories ? [d.categories] : []).join(', '))}"></label>
-        <label>封面 cover<input id="f-cover" value="${esc(d.cover || '')}" placeholder="cover.jpg / /images/x.png / URL"></label>
-        <label>cover_fit<select id="f-coverfit">${['', 'contain', 'cover'].map(v => `<option value="${v}" ${d.cover_fit === v ? 'selected' : ''}>${v || '(默认)'}</option>`).join('')}</select></label>
-        <label>置顶 sticky<input type="number" id="f-sticky" value="${d.sticky ?? ''}" style="width:100%"></label>
-        <label>research<input id="f-research" value="${esc(d.research || '')}" placeholder="如 literature(科研文章)"></label>
-        <label>research_order<input type="number" id="f-rorder" value="${d.research_order ?? ''}" style="width:100%"></label>
-        <label class="checkline"><input type="checkbox" id="f-mathjax" ${d.mathjax ? 'checked' : ''}> mathjax 公式</label>
-      </div>
+        <label>封面图片<input id="f-cover" value="${esc(d.cover || '')}" placeholder="cover.jpg / /images/x.png / URL"></label>
+        <label>封面显示<select id="f-coverfit">${['', 'contain', 'cover'].map(v => `<option value="${v}" ${d.cover_fit === v ? 'selected' : ''}>${v === 'contain' ? '完整显示' : v === 'cover' ? '填满裁切' : '默认'}</option>`).join('')}</select></label>
+        <label>置顶顺序<input type="number" id="f-sticky" value="${d.sticky ?? ''}" style="width:100%"></label>
+        <details ${d.research ? 'open' : ''}><summary>科研属性</summary>
+        <label>研究计划标识<input id="f-research" value="${esc(d.research || '')}" placeholder="如 literature(科研文章)"></label>
+        <label>科研排序<input type="number" id="f-rorder" value="${d.research_order ?? ''}" style="width:100%"></label></details>
+        <label class="checkline"><input type="checkbox" id="f-mathjax" ${d.mathjax ? 'checked' : ''}> 数学公式</label>
+        </div>
+      </aside>
+      <div class="writing-body">
       <div class="toolbar" style="margin-bottom:8px">
         <button class="small ghost" onclick="mdWrap('**','**')">B 粗体</button>
         <button class="small ghost" onclick="mdWrap('*','*')">I 斜体</button>
@@ -287,16 +326,18 @@ async function vPostEdit(kind, slug) {
         <textarea id="ta-editor" spellcheck="false">${esc(p.body)}</textarea>
         <div id="preview-pane"></div>
       </div>
-      <div class="asset-strip" id="asset-strip"></div>
+      <div class="asset-strip" id="asset-strip"></div></div>
     </div>`;
   const ta = $('#ta-editor');
-  ta.addEventListener('input', () => { ED.body = ta.value; ED.dirty = true; schedulePreview(); updateWords(); });
+  if (matchMedia('(max-width: 760px)').matches) togglePreview();
+  $('.writing').addEventListener('input', () => { ED.dirty = true; $('#ed-state').textContent = '尚未保存'; }, true);
+  ta.addEventListener('input', () => { ED.body = ta.value; schedulePreview(); updateWords(); });
   ta.addEventListener('paste', editorPaste);
   ta.addEventListener('drop', editorDrop);
   ta.addEventListener('dragover', e => e.preventDefault());
   ta.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); savePost(false); } });
-  ['f-title', 'f-date', 'f-tags', 'f-cats', 'f-cover', 'f-coverfit', 'f-sticky', 'f-research', 'f-rorder', 'f-mathjax']
-    .forEach(id => $('#' + id).addEventListener('change', () => { ED.dirty = true; checkPermalinkChange(); }));
+  $('#f-title').addEventListener('change', checkPermalinkChange);
+  $('#f-date').addEventListener('change', checkPermalinkChange);
   renderPreview();
   updateWords();
   checkPermalinkChange();
@@ -316,15 +357,18 @@ function collectForm() {
   setList('#f-tags', 'tags');
   setList('#f-cats', 'categories');
   const str = (id, key) => { const v = $(id).value.trim(); if (v) d[key] = v; else delete d[key]; };
-  str('#f-cover', 'cover'); str('#f-coverfit', 'cover_fit'); str('#f-research', 'research');
+  str('#f-desc', 'description'); str('#f-cover', 'cover'); str('#f-coverfit', 'cover_fit'); str('#f-research', 'research');
   const n = (id, key) => { const v = num($(id).value); if (v !== undefined && !isNaN(v)) d[key] = v; else delete d[key]; };
   n('#f-sticky', 'sticky'); n('#f-rorder', 'research_order');
   if ($('#f-mathjax').checked) d.mathjax = true; else delete d.mathjax;
 }
 async function savePost(silent) {
   collectForm();
-  const r = await api(`/api/posts/${enc(ED.slug)}?type=${ED.kind}`, { method: 'PUT', json: { data: ED.data, body: ED.body } });
+  const state = $('#ed-state');
   ED.dirty = false;
+  const r = await api(`/api/posts/${enc(ED.slug)}?type=${ED.kind}`, { method: 'PUT', json: { data: ED.data, body: ED.body } });
+  if (!state.isConnected) return;
+  if (!ED.dirty) state.textContent = '已保存到本地';
   // 标题改名后文件名随动:更新编辑器状态、地址栏与资源路径前缀
   if (r.slug && r.slug !== ED.slug) {
     ED.slug = r.slug;
@@ -335,7 +379,7 @@ async function savePost(silent) {
   }
   ED.origTitle = ED.data.title; ED.origDate = ED.data.date; checkPermalinkChange();
   if (r.warnings && r.warnings.length) toast(r.warnings.join(' '), 'err');
-  else if (!silent) toast(r.renamed ? '已保存到本地(md 与图片文件夹已随标题重命名),尚未推送 GitHub' : '已保存到本地,尚未推送 GitHub', 'ok');
+  else if (!silent && !ED.dirty) toast(r.renamed ? '已保存到本地(md 与图片文件夹已随标题重命名),尚未推送 GitHub' : '已保存到本地,尚未推送 GitHub', 'ok');
 }
 function permalinkOf(title, date) {
   const d = String(date || '');
@@ -355,10 +399,15 @@ function updateWords() {
   const latin = (ED.body.match(/[A-Za-z0-9][A-Za-z0-9'_-]*/g) || []).length;
   const el = $('#ed-words'); if (el) el.textContent = `字数 ${cjk + latin}`;
 }
+function toggleFields() {
+  const fields = $('#ed-fields');
+  fields.hidden = !fields.hidden;
+  $('#ed-options').setAttribute('aria-expanded', String(!fields.hidden));
+}
 function togglePreview() {
   const w = $('#ed-wrap');
   w.classList.toggle('no-preview');
-  $('#btn-preview').textContent = w.classList.contains('no-preview') ? '👁 显示预览' : '👁 预览中';
+  $('#btn-preview').textContent = w.classList.contains('no-preview') ? '显示预览' : '隐藏预览';
 }
 let pvTimer = null;
 function schedulePreview() { clearTimeout(pvTimer); pvTimer = setTimeout(renderPreview, 400); }
@@ -373,8 +422,14 @@ function renderPreview() {
     : (ED.kind === 'draft' ? '/asset/draft/' : '/asset/post/') + enc(ED.slug) + '/';
   $('#preview-pane').innerHTML = html.replace(/<img([^>]*?)src="([^"]*)"([^>]*?)>/g, (m, a, src, b) => {
     if (/^(https?:|data:|\/asset\/)/.test(src)) return m;
+    if (src.startsWith('../images/')) src = src.slice(2);
     if (src.startsWith('/images/')) return `<img${a}src="/asset/images/${src.slice(8)}"${b}>`;
     if (src.startsWith('/')) return m; // 站内绝对路径,预览不解析,保持原样
+    if (ED.kind !== 'page') {
+      const folder = ED.slug.split('/').pop() + '/';
+      src = src.replace(/^\.\//, '');
+      if (src.startsWith(encodeURI(folder)) || src.startsWith(folder)) src = src.slice(src.indexOf('/') + 1);
+    }
     return `<img${a}src="${base}${src}"${b}>`;
   });
 }
@@ -533,8 +588,8 @@ async function vResearch(tab = 'articles') {
   main().innerHTML = `
     <div class="page-head"><h2>科研文章</h2>
       <a href="#/research" class="${tab === 'articles' ? '' : 'muted'}">文章管理</a>
-      <a href="#/research/yml" class="${tab === 'yml' ? '' : 'muted'}">research.yml 原始编辑</a>
-      <a href="#/research/widget" class="${tab === 'widget' ? '' : 'muted'}">侧栏 widget.yml</a></div>
+      <a href="#/research/yml" class="${tab === 'yml' ? '' : 'muted'}">计划与时间线</a>
+      <a href="#/research/widget" class="${tab === 'widget' ? '' : 'muted'}">侧栏设置</a></div>
     <div id="data-body"></div>`;
   if (tab === 'yml') { if (RA) RA.origLinks = null; await vDataResearch(); } // 原始编辑不做行内改名检测
   else if (tab === 'widget') await vDataWidget();
@@ -557,9 +612,12 @@ async function vResearchArticles() {
   renderPlanTabs();
   renderPlanBox();
 }
+function planCount(plan) {
+  return (plan.timeline || []).filter(t => t.date && t.status !== 'planned' && RA.posts.some(p => p.research && p.title === t.link)).length;
+}
 function renderPlanTabs() {
   $('#ra-plan-tabs').innerHTML = DF.parsed.plans.map((p, i) =>
-    `<span class="chip plan-tab ${i === RA.curPi ? 'active' : ''}" onclick="switchPlan(${i})">${esc(p.title || p.key || '计划' + (i + 1))} · ${p.unlimited ? '♾' + ((p.timeline || []).length) : `${p.completed ?? 0}/${p.total ?? 0}`}</span>`
+    `<button class="chip plan-tab ${i === RA.curPi ? 'active' : ''}" onclick="switchPlan(${i})">${esc(p.title || p.key || '计划' + (i + 1))} · ${planCount(p)}${p.unlimited ? '' : '/' + (p.total ?? 0)}</button>`
   ).join('') + `<a class="chip plan-tab" href="#/research/yml" title="编辑计划字段/进度轴/项目信息">⚙ 计划设置</a>`;
 }
 function switchPlan(i) {
@@ -577,28 +635,18 @@ function renderPlanBox() {
     <div class="panel">
       <div class="ra-head">
         <strong>${esc(plan.title || plan.key || '计划')}</strong>
-        <span class="muted">${plan.unlimited ? `♾ 不限量 · 时间线 ${tl.length} 条` : `进度 ${plan.completed ?? 0}/${plan.total ?? 0} ${esc(plan.unit || '')} · 时间线 ${tl.length} 条`}</span>
-        ${plan.goal ? `<span class="muted">目标:${esc(plan.goal)}</span>` : ''}
-        ${plan.plan_link ? `<span class="muted">plan_link:${esc(plan.plan_link)}</span>` : ''}
+        <span class="muted">已整理 ${planCount(plan)}${plan.unlimited ? '' : '/' + (plan.total ?? 0)} ${esc(plan.unit || '条')}</span>
+        ${plan.goal ? `<span class="muted">目标 · ${esc(plan.goal)}</span>` : ''}
         <span class="spacer"></span>
         <span class="muted">${linked}/${tl.length} 已关联文章</span>
         <button onclick="newResearchDialog()">＋ 新建文章</button>
-        <a href="#/research/yml"><button class="ghost">计划与进度轴设置</button></a>
       </div>
-      ${tl.length ? `
-      <div class="ra-thead">
-        <span>📅 日期</span>
-        <span>link = 文章标题(科研页按它精确匹配跳转,卡片显示 label 或文章标题)</span>
-        <span>进度轴 track</span>
-        <span>摘要 summary(科研页时间线展示)</span>
-        <span>label(卡片短标) ｜ 排序 order</span>
-        <span>关联状态与操作</span>
-      </div>` + tl.map((t, ti) => renderRaRow(plan, RA.curPi, ti)).join('') : '<div class="muted" style="font-size:13px;padding:8px 0">暂无时间线条目,点「＋ 新建文章」记录第一篇论文</div>'}
-      <div class="toolbar mt8">
+      ${tl.length ? tl.map((t, ti) => renderRaRow(plan, RA.curPi, ti)).reverse().join('') : '<p class="muted">暂无记录，点击「新建文章」开始。</p>'}
+      <div class="toolbar mt8 ra-save">
         <button onclick="saveResearch()">💾 保存修改</button>
         <button class="ghost" onclick="addTimeline(RA.curPi);renderPlanBox()">＋ 仅加空白条目</button>
         <span class="muted" id="ra-save-hint"></span>
-        <span class="muted">行内改元信息后需点「保存修改」;新建/删除会立即生效并自动保存到本地</span>
+        <span class="muted">修改后请保存。新建与删除会立即写入本地。</span>
       </div>
     </div>`;
 }
@@ -612,16 +660,21 @@ function renderRaRow(plan, pi, ti) {
   const act = post
     ? `<button class="small" onclick="location.hash='#/post/${enc(post.slug)}'">📝 编辑文章</button>`
     : `<button class="small" onclick="newResearchDialog(${pi},${ti})" title="创建文章并就地替换这条条目(link=标题)">＋ 建文章</button>`;
-  return `<div class="ra-row">
-    <div><input type="date" value="${esc(t.date || '')}" title="日期" onchange="raSet(${pi},${ti},'date',this.value)"></div>
-    <div><input list="dl-titles" value="${esc(t.link || '')}" placeholder="link = 文章标题(精确匹配)" oninput="raSet(${pi},${ti},'link',this.value)"></div>
-    <select title="进度轴" onchange="raSet(${pi},${ti},'track',this.value)">${raTrackOptions(plan, t.track)}</select>
-    <textarea placeholder="摘要 summary(科研页时间线展示)" oninput="raSet(${pi},${ti},'summary',this.value)">${esc(t.summary || '')}</textarea>
-    <div><input value="${esc(t.label || '')}" placeholder="label(卡片短标)" oninput="raSet(${pi},${ti},'label',this.value)">
-      <input type="number" value="${t.order ?? ti}" title="排序 order" style="margin-top:4px" oninput="raSet(${pi},${ti},'order',Number(this.value))"></div>
-    <div class="ra-acts">${status}${act}
-      <button class="small danger" onclick="delResearchArticle(${pi},${ti})" title="移除条目;若已关联文章,文章本体(md+图片)进回收站">🗑</button></div>
-  </div>`;
+  const track = (plan.tracks || []).find(tr => tr.key === t.track);
+  return `<details class="ra-item" ${t.link ? '' : 'open'}>
+    <summary><span>${esc(t.date || '待定')}</span><strong>${esc(t.label || t.link || t.title || '新条目')}</strong>
+      <span>${esc(track?.axis_label || t.track || '')}</span>${status}</summary>
+    <div class="ra-row">
+      <label>日期<input type="date" value="${esc(t.date || '')}" onchange="raSet(${pi},${ti},'date',this.value)"></label>
+      <label>方向<select onchange="raSet(${pi},${ti},'track',this.value)">${raTrackOptions(plan, t.track)}</select></label>
+      <label>科研页短标题<input value="${esc(t.label || '')}" oninput="raSet(${pi},${ti},'label',this.value)"></label>
+      <label>同日排序<input type="number" value="${esc(t.order ?? ti)}" oninput="raSet(${pi},${ti},'order',Number(this.value))"></label>
+      <label class="ra-wide">关联文章标题（改为新标题会同步重命名原文章）<input list="dl-titles" value="${esc(t.link || '')}" oninput="raSet(${pi},${ti},'link',this.value)"></label>
+      <label class="ra-wide">摘要<textarea oninput="raSet(${pi},${ti},'summary',this.value)">${esc(t.summary || '')}</textarea></label>
+      <div class="ra-acts ra-wide">${act}
+        <button class="small ghost" onclick="delResearchArticle(${pi},${ti})">${post ? '移除并将文章移入回收站' : '移除条目'}</button></div>
+    </div>
+  </details>`;
 }
 function raTrackOptions(plan, cur) {
   return '<option value="">轴?</option>' + (plan.tracks || []).map(tr =>
@@ -715,11 +768,11 @@ async function vDataResearch() {
   const box = $('#data-body');
   box.innerHTML = `
     <div class="panel"><h3>项目信息</h3><div class="fm-grid">
-      <label>project<input id="r-project" value="${esc(P.project || '')}"></label>
-      <label>focus<input id="r-focus" value="${esc(P.focus || '')}"></label>
-      <label class="wide">description<input id="r-desc" value="${esc(P.description || '')}"></label>
-      <label>current_stage<input id="r-stage" value="${esc(P.current_stage || '')}"></label>
-      <label>updated<input id="r-updated" value="${esc(P.updated || '')}" placeholder="YYYY-MM-DD"></label>
+      <label>项目名称<input id="r-project" value="${esc(P.project || '')}"></label>
+      <label>研究方向<input id="r-focus" value="${esc(P.focus || '')}"></label>
+      <label class="wide">项目简介<input id="r-desc" value="${esc(P.description || '')}"></label>
+      <label>当前阶段<input id="r-stage" value="${esc(P.current_stage || '')}"></label>
+      <label>更新日期<input id="r-updated" value="${esc(P.updated || '')}" placeholder="YYYY-MM-DD"></label>
     </div></div>
     <div id="plans-box"></div>
     <div class="toolbar"><button onclick="addPlan()">＋ 新增计划</button>
@@ -744,22 +797,21 @@ function renderPlans() {
         <input value="${esc(plan.key || '')}" placeholder="key" style="width:100px" oninput="DF.parsed.plans[${pi}].key=this.value">
         <input value="${esc(plan.title || '')}" placeholder="标题" style="width:120px" oninput="DF.parsed.plans[${pi}].title=this.value">
         <input value="${esc(plan.goal || '')}" placeholder="目标" style="width:200px" oninput="DF.parsed.plans[${pi}].goal=this.value">
-        <input type="number" value="${plan.completed ?? 0}" style="width:70px" title="已完成" ${plan.unlimited ? 'disabled' : ''} oninput="DF.parsed.plans[${pi}].completed=Number(this.value)">
-        <span class="muted">/</span>
+        <span class="muted" title="进度按有日期、已关联的非规划科研文章统计">目标数量</span>
         <input type="number" value="${plan.total ?? 0}" style="width:70px" title="总量" ${plan.unlimited ? 'disabled' : ''} oninput="DF.parsed.plans[${pi}].total=Number(this.value)">
         <input value="${esc(plan.unit || '')}" placeholder="单位" style="width:60px" oninput="DF.parsed.plans[${pi}].unit=this.value">
-        <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;white-space:nowrap" title="任务量不限:前台自动按时间线条目数统计「已完成」,隐藏进度条与目标线">
+        <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;white-space:nowrap" title="不限总量，按有日期、已关联的非规划科研文章计数">
           <input type="checkbox" ${plan.unlimited ? 'checked' : ''} onchange="DF.parsed.plans[${pi}].unlimited=this.checked;renderPlans()">不限量</label>
-        <input value="${esc(plan.plan_link || '')}" placeholder="plan_link" style="width:150px" oninput="DF.parsed.plans[${pi}].plan_link=this.value">
+        <input value="${esc(plan.plan_link || '')}" placeholder="规划文章或链接" style="width:150px" oninput="DF.parsed.plans[${pi}].plan_link=this.value">
         <button class="small danger" onclick="delPlan(${pi})">删除计划</button></div>
-      ${plan.unlimited ? '<div class="mini-label" style="margin-top:4px">♾ 不限量任务:前台「已完成」按下方时间线条目数自动统计,无需手填</div>' : ''}
-      <span class="mini-label">进度轴 tracks:</span>
+      <div class="mini-label">“已整理”只统计有日期、已关联科研文章且不处于规划中的记录。</div>
+      <span class="mini-label">研究方向</span>
       <div class="tracks-row" id="tracks-${pi}">
         ${(plan.tracks || []).map((t, ti) => `<span class="chip">${esc(t.key)}:${esc(t.axis_label)}
           <button onclick="delTrack(${pi},${ti})">✕</button></span>`).join('')}
         <input id="new-track-${pi}" placeholder="key:label" style="width:130px">
         <button class="small ghost" onclick="addTrack(${pi})">＋轴</button></div>
-      <span class="mini-label">时间线 timeline:</span>
+      <span class="mini-label">时间线</span>
       ${renderTimeline(plan, pi)}
       <div class="row mt8"><button class="small ghost" onclick="addTimeline(${pi})">＋ 新增时间线</button></div>
     </div>`).join('');
@@ -771,9 +823,9 @@ function renderTimeline(plan, pi) {
       <input type="date" value="${esc(t.date || '')}" title="日期" onchange="DF.parsed.plans[${pi}].timeline[${ti}].date=this.value">
       <input value="${esc(t.title || '')}" placeholder="标题" oninput="DF.parsed.plans[${pi}].timeline[${ti}].title=this.value">
       <select onchange="DF.parsed.plans[${pi}].timeline[${ti}].track=this.value"><option value="">轴?</option>${tracks}</select>
-      <textarea placeholder="摘要 summary" oninput="DF.parsed.plans[${pi}].timeline[${ti}].summary=this.value">${esc(t.summary || '')}</textarea>
+      <textarea placeholder="摘要" oninput="DF.parsed.plans[${pi}].timeline[${ti}].summary=this.value">${esc(t.summary || '')}</textarea>
       <input list="dl-titles" value="${esc(t.link || '')}" placeholder="link = 文章标题" oninput="DF.parsed.plans[${pi}].timeline[${ti}].link=this.value">
-      <input value="${esc(t.label || '')}" placeholder="label" oninput="DF.parsed.plans[${pi}].timeline[${ti}].label=this.value">
+      <input value="${esc(t.label || '')}" placeholder="短标题" oninput="DF.parsed.plans[${pi}].timeline[${ti}].label=this.value">
       <input type="number" value="${t.order ?? ti}" title="排序" style="width:56px" oninput="DF.parsed.plans[${pi}].timeline[${ti}].order=Number(this.value)">
       <div class="flex" style="gap:2px">
         <button class="small ghost" onclick="moveTimeline(${pi},${ti},-1)">↑</button>
@@ -860,6 +912,7 @@ async function saveResearch() {
   if (box) box.innerHTML = r.warnings.length
     ? `<div class="warnbox">⚠️ 存在断链(链接与文章标题不匹配):<br>${r.warnings.map(esc).join('<br>')}</div>`
     : `<div class="okbox">已保存到本地,断链校验通过;尚未推送 GitHub</div>`;
+  if ($('#ra-plan-tabs')) { renderPlanTabs(); renderPlanBox(); }
   const hint = $('#ra-save-hint');
   if (hint) hint.textContent = '本地已保存 · 尚未推送 GitHub';
   toast(r.warnings.length ? `已保存到本地,但有 ${r.warnings.length} 条断链;尚未推送 GitHub` : 'research.yml 已保存到本地,尚未推送 GitHub', 'ok');
@@ -1038,7 +1091,7 @@ async function vBuild() {
           <a id="pv-link" href="#" target="_blank" style="display:none">打开预览 ↗</a></div>
         <div class="console mt8" id="pv-log" style="max-height:180px"></div></div>
       <div class="panel"><h3>发布到线上</h3>
-        <p class="muted mb8" style="font-size:12px">发布 = 仅提交博客相关文件 + commit + push;无改动时跳过 commit。push 后 GitHub Actions 会自动构建并部署到 GitHub Pages 和 Cloudflare Pages。</p>
+        <p class="muted mb8" style="font-size:12px">发布将提交博客相关文件并推送到远程仓库，由 Cloudflare Pages 构建部署。</p>
         <div class="toolbar"><input type="text" id="commit-msg" placeholder="提交信息(默认 update)" style="width:240px">
           <button onclick="doPublish()">🚀 发布</button>
           <button class="ghost" onclick="doGenerate()">🔨 本地构建验证</button></div>
@@ -1302,6 +1355,30 @@ let bgData = { categories: [], items: [] };
 let bgFormId = null;
 let bgFilterCat = '';
 let bgSearchQ = '';
+let bgEpState = null;
+let bgEpReqId = 0;
+var bgRowPick = null;
+var bgRpReqId = 0;
+
+// 行内「选集」下拉框:点击外部 / Esc / 窗口缩放时收起
+document.addEventListener('click', e => {
+  if (!bgRowPick) return;
+  const t = e.target;
+  if (t && t.closest && (t.closest('#bg-pick-pop') || t.closest('.bg-pick-btn'))) return;
+  bgRpClose();
+});
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  const modal = document.getElementById('bg-modal');
+  if (modal && modal.style.display !== 'none') { bgCloseForm(); return; }
+  if (bgRowPick) bgRpClose();
+});
+window.addEventListener('resize', () => {
+  if (!bgRowPick) return;
+  const pop = document.getElementById('bg-pick-pop');
+  if (pop && bgRowPick.btn && document.body.contains(bgRowPick.btn)) bgRpPosition(pop, bgRowPick.btn);
+  else bgRpClose();
+});
 
 async function vBangumi() {
   main().innerHTML = `<div class="page-head"><h2>追番管理</h2><span class="muted">数据来自 Cloudflare D1(线上),保存后立即生效</span>
@@ -1340,6 +1417,7 @@ async function bgSync() {
 }
 
 async function bgReload() {
+  bgRpClose();
   try {
     bgData = await api('/api/cf/bangumi');
     bgData.categories = bgData.categories || [];
@@ -1353,29 +1431,13 @@ async function bgReload() {
 function bgRender() {
   const { categories, items } = bgData;
   const countFor = id => items.filter(i => i.category_id === id).length;
-  return `<div class="panel"><h3>分类</h3>
+  return `<details class="panel bg-cats"><summary>管理分类 · ${categories.length}</summary>
       <div class="toolbar">
         ${categories.map(c => `<span class="chip">${esc(c.name)} <em class="muted">${countFor(c.id)}</em>
           <button class="small" onclick="bgRenameCat(${c.id})">改名</button>
           <button class="small danger" onclick="bgDelCat(${c.id})">删除</button></span>`).join('')}
         <input type="text" id="bg-new-cat" placeholder="新分类名" style="width:130px">
-        <button class="small" onclick="bgAddCat()">添加分类</button></div></div>
-    <div class="panel" id="bg-form-panel" style="display:none"><h3 id="bg-form-title">新增条目</h3>
-      <div class="toolbar">
-        <span style="display:flex;flex-direction:column;gap:3px"><label style="font-size:11px;color:#9ca3af">标题 *</label><input type="text" id="bg-f-title" placeholder="如:我在大明那些年" style="width:200px"></span>
-        <span style="display:flex;flex-direction:column;gap:3px"><label style="font-size:11px;color:#9ca3af">作者 / UP主</label><input type="text" id="bg-f-author" placeholder="作者" style="width:120px"></span>
-        <span style="display:flex;flex-direction:column;gap:3px"><label style="font-size:11px;color:#9ca3af">分类</label><select id="bg-f-cat"><option value="">未分类</option>${categories.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></span>
-        <span style="display:flex;flex-direction:column;gap:3px"><label style="font-size:11px;color:#9ca3af">状态</label><select id="bg-f-status"><option>在看</option><option>想看</option><option>看完</option><option>弃</option></select></span>
-        <span style="display:flex;flex-direction:column;gap:3px"><label style="font-size:11px;color:#9ca3af">看完</label><input type="text" id="bg-f-episode" placeholder="第几集" style="width:80px"></span>
-        <span style="display:flex;flex-direction:column;gap:3px"><label style="font-size:11px;color:#9ca3af">更新至</label><input type="text" id="bg-f-total" placeholder="自动同步" style="width:90px"></span>
-        <span style="display:flex;flex-direction:column;gap:3px"><label style="font-size:11px;color:#9ca3af">同步源(自动同步用)</label><input type="text" id="bg-f-syncurl" placeholder="UP主空间/搜索页链接" style="width:200px"></span>
-        <span style="display:flex;flex-direction:column;gap:3px"><label style="font-size:11px;color:#9ca3af">最后看完的视频链接(同步时按它推进「看完」)</label><input type="text" id="bg-f-watched" placeholder="填了的话,同步时按它更新「看完」和未看数" style="width:220px"></span>
-        <span style="display:flex;flex-direction:column;gap:3px"><label style="font-size:11px;color:#9ca3af">排序</label><input type="number" id="bg-f-sort" placeholder="0" style="width:70px" value="0"></span></div>
-      <div class="toolbar" style="flex-direction:column;align-items:stretch;gap:3px"><label style="font-size:11px;color:#9ca3af">封面图 URL</label><input type="text" id="bg-f-image" placeholder="封面图片地址" style="width:100%"></div>
-      <div class="toolbar" style="flex-direction:column;align-items:stretch;gap:3px"><label style="font-size:11px;color:#9ca3af">链接(点卡片跳转)</label><input type="text" id="bg-f-link" placeholder="播放/详情页地址" style="width:100%"></div>
-      <div class="toolbar" style="flex-direction:column;align-items:stretch;gap:3px"><label style="font-size:11px;color:#9ca3af">简介</label><textarea id="bg-f-intro" rows="3" placeholder="一句话介绍" style="width:100%"></textarea></div>
-      <div class="toolbar mt8"><button onclick="bgSaveItem()">保存</button>
-        <button class="ghost" onclick="$('#bg-form-panel').style.display='none'">取消</button></div></div>
+        <button class="small" onclick="bgAddCat()">添加分类</button></div></details>
     <div class="panel"><div class="toolbar">
         <input type="text" id="bg-q" placeholder="🔍 搜索标题 / 作者 / 简介" style="flex:1;min-width:160px" value="${esc(bgSearchQ)}" oninput="bgSetSearch(this.value)">
         <select id="bg-cat-sel" onchange="bgSetCat(this.value)">
@@ -1405,24 +1467,27 @@ function bgRenderTable() {
   if (!items.length) {
     return `<div class="panel" style="padding:0"><table><tbody><tr><td class="empty">还没有条目,点右上角「＋ 新增条目」</td></tr></tbody></table></div>`;
   }
-  return `<div class="panel" style="padding:0"><table><thead>
-      <tr><th style="width:56px">封面</th><th>标题</th><th style="width:100px">分类</th><th style="width:64px">状态</th><th style="width:60px">看完</th><th style="width:64px">更新至</th><th style="width:90px">未看</th><th style="width:150px">操作</th></tr></thead><tbody>
+  return `<div class="panel" style="padding:0"><table class="watch-table"><thead>
+      <tr><th>作品</th><th>观看进度</th><th>操作</th></tr></thead><tbody>
       ${list.length ? list.map(i => {
-        const epNum = parseFloat(i.episode), totalNum = parseFloat(i.total);
-        const hasNew = i.total && !isNaN(totalNum) && (isNaN(epNum) || totalNum > epNum);
+        const cover = i.latest_cover || i.image;
+        const diff = parseFloat(i.total) - parseFloat(i.episode);
         return `<tr>
-        <td>${(i.latest_cover || i.image) ? `<img class="bg-thumb" src="${esc(i.latest_cover || i.image)}" referrerpolicy="no-referrer" onerror="this.onerror=null;this.style.visibility='hidden'">` : ''}</td>
-        <td>${esc(i.title)}${hasNew ? ' <span style="color:#f59e0b;font-weight:600;font-size:12px">有更新↑</span>' : ''}${i.latest_title ? `<div style="font-size:12px;margin-top:2px" class="muted">▶ 最新:<a href="${esc(i.latest_url || '#')}" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:underline dotted">${esc(i.latest_title)}</a></div>` : ''}</td>
-        <td>${esc(catName(i.category_id)) || '<span class="muted">未分类</span>'}</td>
-        <td>${esc(i.status || '')}</td>
-        <td>${esc(i.episode || '')}</td>
-        <td>${esc(i.total || '')}${i.sync_url ? ' <span title="已设置同步源" style="color:var(--ok,#22c55e)">🌐</span>' : ''}</td>
-        <td>${bgUnwatched(i)}</td>
-        <td><button class="small" onclick="bgEditItem(${i.id})">编辑</button>
-            ${bgHasNew(i) ? '<button class="small" onclick="bgCatchup(' + i.id + ')">追平</button>' : ''}
-            <button class="small danger" onclick="bgDelItem(${i.id})">删除</button></td></tr>`;
-      }).join('')
-      : '<tr><td colspan="8" class="empty">没有匹配的条目</td></tr>'}
+        <td><div class="watch-name">${cover ? `<img class="bg-thumb" src="${esc(cover)}" referrerpolicy="no-referrer" alt="" onerror="this.hidden=true">` : ''}
+          <div><button class="text-btn" onclick="bgEditItem(${i.id})">${esc(i.title)}</button>
+          <small>${esc(catName(i.category_id) || '未分类')} · ${esc(i.status)}${i.sync_url ? ' · 自动同步' : ''}</small>
+          ${i.latest_title ? `<a class="watch-latest" href="${esc(i.latest_url || '#')}" target="_blank" rel="noopener noreferrer">最新 · ${esc(i.latest_title)}</a>` : ''}</div></div></td>
+        <td><span>${esc(i.episode || '—')} / ${esc(i.total || '—')}</span>
+          ${diff > 0 ? `<small class="pending">余 ${diff} 集</small>` : diff === 0 ? '<small>已追平</small>' : ''}</td>
+        <td><div class="watch-ops">
+          <button class="small bg-pick-btn" onclick="bgPickItem(${i.id}, this)">选集 ▾</button>
+          ${bgHasNew(i) ? `<button class="small ghost" onclick="bgCatchup(${i.id})">追平</button>` : ''}
+          <details><summary>更多</summary><div>
+            <button class="small ghost" onclick="this.closest('details').open=false;bgEditItem(${i.id})">编辑</button>
+            <button class="small danger" onclick="bgDelItem(${i.id})">删除</button>
+          </div></details>
+        </div></td></tr>`;
+      }).join('') : '<tr><td colspan="3" class="empty">没有匹配的条目</td></tr>'}
       </tbody></table><div style="padding:8px 12px;font-size:12px" class="muted">显示 ${list.length} / ${items.length} 条</div></div>`;
 }
 
@@ -1438,23 +1503,61 @@ async function bgCatchup(id) {
   await bgReload();
 }
 
-function bgUnwatched(i) {
-  const t = parseFloat(i.total), e = parseFloat(i.episode)
-  if (isNaN(t) || isNaN(e) || t <= e) return '<span class="muted">-</span>'
-  return `<span style="color:#f59e0b;font-weight:600">未看 ${t - e} 集</span>`
-}
 function bgHasNew(i) {
   const t = parseFloat(i.total), e = parseFloat(i.episode)
   return !isNaN(t) && !isNaN(e) && t > e
 }
 
+// 编辑/新增条目浮窗(首次打开时创建,挂在 body 上,不随列表重绘)
+function bgEnsureModal() {
+  let m = document.getElementById('bg-modal');
+  if (m) return m;
+  m = document.createElement('div');
+  m.id = 'bg-modal';
+  m.className = 'bg-modal';
+  m.style.display = 'none';
+  m.innerHTML = `<div class="bg-modal-card" role="dialog" aria-modal="true" aria-labelledby="bg-form-title">
+    <div class="bg-modal-head">
+      <h3 id="bg-form-title">新增条目</h3>
+      <button type="button" class="bg-pick-close" onclick="bgCloseForm()" aria-label="关闭">×</button>
+    </div>
+    <div class="bg-modal-body">
+      <div class="toolbar">
+        <span style="display:flex;flex-direction:column;gap:3px"><label style="font-size:11px;color:#9ca3af">标题 *</label><input type="text" id="bg-f-title" placeholder="如:我在大明那些年" style="width:200px"></span>
+        <span style="display:flex;flex-direction:column;gap:3px"><label style="font-size:11px;color:#9ca3af">作者 / UP主</label><input type="text" id="bg-f-author" placeholder="作者" style="width:120px"></span>
+        <span style="display:flex;flex-direction:column;gap:3px"><label style="font-size:11px;color:#9ca3af">分类</label><select id="bg-f-cat"><option value="">未分类</option></select></span>
+        <span style="display:flex;flex-direction:column;gap:3px"><label style="font-size:11px;color:#9ca3af">状态</label><select id="bg-f-status"><option>在看</option><option>想看</option><option>看完</option><option>弃</option></select></span>
+        <span style="display:flex;flex-direction:column;gap:3px"><label style="font-size:11px;color:#9ca3af">看完</label><div style="display:flex;gap:4px;align-items:center"><input type="text" id="bg-f-episode" placeholder="第几集" style="width:74px"><button type="button" class="small ghost" id="bg-ep-btn" onclick="bgFetchEpisodes()" title="从链接爬取集数或UP主视频列表并点选">选集</button></div></span>
+        <span style="display:flex;flex-direction:column;gap:3px"><label style="font-size:11px;color:#9ca3af">更新至</label><input type="text" id="bg-f-total" placeholder="自动同步" style="width:90px"></span>
+        <span style="display:flex;flex-direction:column;gap:3px"><label style="font-size:11px;color:#9ca3af">同步源(自动同步用)</label><input type="text" id="bg-f-syncurl" placeholder="UP主空间/搜索页链接" style="width:200px"></span>
+        <span style="display:flex;flex-direction:column;gap:3px"><label style="font-size:11px;color:#9ca3af">最后看完的视频链接(同步时按它推进「看完」)</label><input type="text" id="bg-f-watched" placeholder="填了的话,同步时按它更新「看完」和未看数" style="width:220px"></span>
+        <span style="display:flex;flex-direction:column;gap:3px"><label style="font-size:11px;color:#9ca3af">排序</label><input type="number" id="bg-f-sort" placeholder="0" style="width:70px" value="0"></span></div>
+      <div id="bg-ep-picker" class="bg-ep-picker" style="display:none"></div>
+      <div class="toolbar" style="flex-direction:column;align-items:stretch;gap:3px"><label style="font-size:11px;color:#9ca3af">封面图 URL</label><input type="text" id="bg-f-image" placeholder="封面图片地址" style="width:100%"></div>
+      <div class="toolbar" style="flex-direction:column;align-items:stretch;gap:3px"><label style="font-size:11px;color:#9ca3af">链接(点卡片跳转)</label><input type="text" id="bg-f-link" placeholder="播放/详情页地址" style="width:100%"></div>
+      <div class="toolbar" style="flex-direction:column;align-items:stretch;gap:3px"><label style="font-size:11px;color:#9ca3af">简介</label><textarea id="bg-f-intro" rows="3" placeholder="一句话介绍" style="width:100%"></textarea></div>
+    </div>
+    <div class="bg-modal-foot">
+      <button type="button" class="ghost" onclick="bgCloseForm()">取消</button>
+      <button type="button" onclick="bgSaveItem()">保存</button>
+    </div>
+  </div>`;
+  m.addEventListener('mousedown', e => { if (e.target === m) bgCloseForm(); });
+  document.body.appendChild(m);
+  return m;
+}
+
 function bgShowForm(id) {
+  bgRpClose();
   bgFormId = id || null;
   const it = bgFormId ? bgData.items.find(x => x.id === bgFormId) : null;
+  const modal = bgEnsureModal();
   $('#bg-form-title').textContent = bgFormId ? '编辑条目 #' + bgFormId : '新增条目';
+  const catSel = $('#bg-f-cat');
+  catSel.innerHTML = '<option value="">未分类</option>' + bgData.categories.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
+  catSel.value = it && it.category_id ? String(it.category_id) : '';
   $('#bg-f-title').value = it ? it.title : '';
   $('#bg-f-author').value = it ? (it.author || '') : '';
-  $('#bg-f-cat').value = it && it.category_id ? it.category_id : '';
   $('#bg-f-status').value = it ? (it.status || '在看') : '在看';
   $('#bg-f-episode').value = it ? (it.episode || '') : '';
   $('#bg-f-total').value = it ? (it.total || '') : '';
@@ -1464,11 +1567,579 @@ function bgShowForm(id) {
   $('#bg-f-image').value = it ? (it.image || '') : '';
   $('#bg-f-link').value = it ? (it.link || '') : '';
   $('#bg-f-intro').value = it ? (it.intro || '') : '';
-  const panel = $('#bg-form-panel');
-  panel.style.display = 'block';
-  panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  bgEpReset();
+  modal.style.display = 'flex';
+  const body = modal.querySelector('.bg-modal-body');
+  if (body) body.scrollTop = 0;
+  const t = $('#bg-f-title');
+  if (t) { try { t.focus({ preventScroll: true }); } catch { /* ignore */ } }
+}
+function bgCloseForm() {
+  bgEpReset();
+  const m = document.getElementById('bg-modal');
+  if (m) m.style.display = 'none';
+  bgFormId = null;
 }
 function bgEditItem(id) { bgShowForm(id); }
+
+// ---------- 列表行「选集」:在按钮正下方弹出下拉框,点选后直接保存 ----------
+function bgRpClose() {
+  bgRpReqId++;
+  bgRowPick = null;
+  const pop = document.getElementById('bg-pick-pop');
+  if (pop) pop.remove();
+  document.querySelectorAll('.bg-pick-btn.is-open').forEach(b => b.classList.remove('is-open'));
+}
+
+function bgRpPosition(pop, btn) {
+  const mainEl = $('#main');
+  if (!pop || !btn || !mainEl) return;
+  const mr = mainEl.getBoundingClientRect();
+  const br = btn.getBoundingClientRect();
+  const sl = mainEl.scrollLeft || 0, stp = mainEl.scrollTop || 0;
+  const w = pop.offsetWidth || 560;
+  const btnLeft = br.left - mr.left + sl;
+  const btnRight = br.right - mr.left + sl;
+  const btnCx = (btnLeft + btnRight) / 2;
+  const minLeft = 10;
+  const maxLeft = Math.max(minLeft, mainEl.clientWidth + sl - w - 10);
+  let left = btnRight - w; // 下拉框右缘对齐按钮,整体在按钮下方展开
+  left = Math.min(Math.max(left, minLeft), maxLeft);
+  const top = br.bottom - mr.top + stp + 10;
+  pop.style.left = left + 'px';
+  pop.style.top = top + 'px';
+  // 限制最大高度,尽量让下拉框留在当前视口内(列表内部滚动)
+  const availH = window.innerHeight - br.bottom - 16;
+  pop.style.maxHeight = Math.min(560, Math.max(280, availH)) + 'px';
+  const arrowX = Math.min(Math.max(btnCx - left - 6, 14), w - 24);
+  pop.style.setProperty('--arrow-x', arrowX + 'px');
+}
+
+function bgPickItem(id, btn) {
+  const item = bgData.items.find(x => x.id === id);
+  if (!item) return;
+  if (bgRowPick && bgRowPick.itemId === id) { bgRpClose(); return; } // 再点一次收起
+  bgEpReset(); // 收起表单内的选集面板,避免两个同时开
+  bgRpClose();
+  bgRowPick = {
+    itemId: id, btn, isUp: false, total: '', items: [], page: null,
+    q: '', order: 'desc', error: '', savingKey: '', loadingMore: false,
+  };
+  const reqId = ++bgRpReqId;
+  if (btn) btn.classList.add('is-open');
+
+  const mainEl = $('#main');
+  const pop = document.createElement('div');
+  pop.id = 'bg-pick-pop';
+  pop.className = 'bg-pick-pop';
+  pop.innerHTML = `<div class="bg-pick-head">
+      <div class="bg-pick-heading"><strong>${esc(item.title)}</strong><span class="muted">正在读取…</span></div>
+      <button type="button" class="bg-pick-close" onclick="bgRpClose()" aria-label="关闭">×</button>
+    </div>
+    <div class="bg-ep-loading">⏳ 正在爬取集数 / 视频列表…</div>`;
+  mainEl.appendChild(pop);
+  bgRpPosition(pop, btn);
+
+  const cat = (bgData.categories.find(c => c.id === item.category_id) || {}).name || '';
+  api('/api/bangumi/episodes', { json: { link: item.link || '', sync_url: item.sync_url || '', title: item.title || '', category: cat } })
+    .then(d => {
+      if (reqId !== bgRpReqId || !bgRowPick) return; // 已关闭或切换了条目
+      Object.assign(bgRowPick, {
+        isUp: d.kind === 'up',
+        total: d.total || '',
+        items: d.items || [],
+        page: d.page || { pn: 1, total: (d.items || []).length, loaded: (d.items || []).length, hasMore: false },
+      });
+      bgRpRenderChrome();
+    })
+    .catch(e => {
+      if (reqId !== bgRpReqId || !bgRowPick) return;
+      bgRowPick.error = (e && e.message) || String(e);
+      bgRpRenderChrome();
+    });
+}
+
+function bgRpRetry() {
+  if (!bgRowPick) return;
+  const { itemId, btn } = bgRowPick;
+  bgRpClose();
+  bgPickItem(itemId, btn);
+}
+
+function bgRpOrderLabel() {
+  if (!bgRowPick) return '';
+  return bgRowPick.order === 'desc' ? (bgRowPick.isUp ? '最新在前' : '倒序') : (bgRowPick.isUp ? '最早在前' : '正序');
+}
+
+function bgRpRenderChrome() {
+  const st = bgRowPick;
+  const pop = document.getElementById('bg-pick-pop');
+  if (!st || !pop) return;
+  const item = bgData.items.find(x => x.id === st.itemId) || { title: '' };
+  if (st.error) {
+    pop.innerHTML = `<div class="bg-pick-head">
+        <div class="bg-pick-heading"><strong>${esc(item.title)}</strong></div>
+        <button type="button" class="bg-pick-close" onclick="bgRpClose()" aria-label="关闭">×</button>
+      </div>
+      <div style="padding:0 12px 12px">
+        <div class="errbox" style="margin:0 0 8px">爬取失败：${esc(st.error)}</div>
+        <button type="button" class="small" onclick="bgRpRetry()">重试</button>
+      </div>`;
+    bgRpPosition(pop, st.btn);
+    return;
+  }
+  const count = st.total || st.page.total || st.items.length;
+  const summary = st.isUp
+    ? `共 ${esc(count)} 个视频${st.page.hasMore ? `(已加载 ${st.items.length})` : ''} · 点击选择`
+    : `共 ${esc(count)} 集${st.page.hasMore ? `(已加载 ${st.items.length})` : ''} · 点击选择`;
+  pop.innerHTML = `<div class="bg-pick-head">
+      <div class="bg-pick-heading"><strong>${esc(item.title)}</strong><span class="muted">${summary}</span></div>
+      <button type="button" class="bg-pick-close" onclick="bgRpClose()" aria-label="关闭">×</button>
+    </div>
+    <div class="bg-pick-tools">
+      <input type="text" id="bg-rp-q" placeholder="${st.isUp ? '筛选视频标题…' : '筛选集数 / 标题…'}" value="${esc(st.q)}" oninput="bgRpSetSearch(this.value)">
+      <button type="button" class="small ghost" id="bg-rp-order" onclick="bgRpToggleOrder()">${bgRpOrderLabel()}</button>
+    </div>
+    <div class="bg-ep-list bg-pick-list" id="bg-rp-list"></div>
+    <div class="bg-ep-foot" id="bg-rp-foot"></div>`;
+  bgRpRenderList(false);
+  bgRpPosition(pop, st.btn);
+  bgRpScrollToSelected();
+  bgRpEnsureVisible(pop, st.btn);
+  const qe = $('#bg-rp-q');
+  if (qe) { try { qe.focus({ preventScroll: true }); } catch { /* ignore */ } }
+}
+
+// 下拉框比视口底部还低时,把主区域轻轻滚一点,让整个框(和按钮)都看得见
+function bgRpEnsureVisible(pop, btn) {
+  const mainEl = $('#main');
+  if (!pop || !mainEl) return;
+  const pr = pop.getBoundingClientRect();
+  const over = pr.bottom - (window.innerHeight - 12);
+  if (over > 0) {
+    const maxDelta = mainEl.scrollHeight - mainEl.clientHeight - mainEl.scrollTop;
+    mainEl.scrollTop += Math.min(over, Math.max(0, maxDelta));
+  }
+  if (btn) {
+    const br = btn.getBoundingClientRect();
+    if (br.top < 8) mainEl.scrollTop -= (8 - br.top);
+  }
+}
+
+// 只滚动列表内部,把当前选中的一行完整露出来(不动整个页面)
+function bgRpScrollToSelected() {
+  const listEl = $('#bg-rp-list');
+  if (!listEl) return;
+  const selEl = listEl.querySelector('.bg-ep-row.is-selected');
+  if (!selEl) return;
+  const top = selEl.offsetTop;
+  const bottom = top + selEl.offsetHeight;
+  if (top < listEl.scrollTop) listEl.scrollTop = top;
+  else if (bottom > listEl.scrollTop + listEl.clientHeight) listEl.scrollTop = bottom - listEl.clientHeight;
+}
+
+function bgRpVisible() {
+  const st = bgRowPick;
+  if (!st) return [];
+  let list = st.items.slice();
+  if (st.order === 'asc') list.reverse();
+  const q = st.q.trim().toLowerCase();
+  if (q) {
+    list = list.filter(it => {
+      const hay = st.isUp
+        ? String(it.title || '').toLowerCase()
+        : (`第${it.ep}集 ${it.ep} ${it.title || ''} ${it.rawTitle || ''}`).toLowerCase();
+      return hay.includes(q);
+    });
+  }
+  return list;
+}
+
+function bgRpIsSelected(it, st) {
+  const item = bgData.items.find(x => x.id === st.itemId);
+  if (!item) return false;
+  const w = String(item.watched_url || '').trim();
+  if (w) {
+    const wEp = (w.match(/bangumi\/play\/ep(\d+)/) || [])[1];
+    const itEp = (String(it.url || '').match(/bangumi\/play\/ep(\d+)/) || [])[1];
+    if (wEp && itEp) return wEp === itEp;
+    const wP = (w.match(/[?&]p=(\d+)/) || [])[1];
+    const itP = (String(it.url || '').match(/[?&]p=(\d+)/) || [])[1];
+    if (wP && itP) {
+      const wBv = (w.match(/video\/(BV[0-9A-Za-z]+)/) || [])[1];
+      const itBv = (String(it.url || '').match(/video\/(BV[0-9A-Za-z]+)/) || [])[1];
+      return wBv === itBv && wP === itP;
+    }
+    const wBv = (w.match(/video\/(BV[0-9A-Za-z]+)/) || [])[1];
+    if (wBv && it.bvid) return wBv === it.bvid;
+    return w === (it.url || '');
+  }
+  if (!st.isUp) return String(it.ep) === String(item.episode || '');
+  return false;
+}
+
+function bgRpRenderList(scrollToSelected) {
+  const st = bgRowPick;
+  const listEl = $('#bg-rp-list');
+  const footEl = $('#bg-rp-foot');
+  if (!st || !listEl) return;
+  const vis = bgRpVisible();
+  const prevScroll = listEl.scrollTop;
+  if (!vis.length) {
+    listEl.innerHTML = `<div class="bg-ep-empty">${st.q ? '没有匹配的结果' : '列表为空'}</div>`;
+  } else {
+    listEl.innerHTML = vis.map(it => {
+      const sel = bgRpIsSelected(it, st);
+      const key = bgEpMatchKey(it);
+      const saving = st.savingKey === key;
+      const tag = saving ? '<span class="bg-ep-check">保存中…</span>' : (sel ? '<span class="bg-ep-check">✓ 当前</span>' : '');
+      // UP 主只看视频标题;番剧/合集/连载显示「第 N 集 + 标题」
+      const inner = st.isUp
+        ? `<span class="bg-ep-title">${esc(it.title)}</span>${tag}`
+        : `<span class="bg-ep-num">第 ${esc(it.ep)} 集</span><span class="bg-ep-title">${esc(it.title || '')}</span>${tag}`;
+      return `<div class="bg-ep-row${sel ? ' is-selected' : ''}${saving ? ' is-saving' : ''}" data-key="${esc(key)}" onclick="bgRpSelect(this.dataset.key)">${inner}</div>`;
+    }).join('');
+  }
+  if (scrollToSelected) bgRpScrollToSelected();
+  else listEl.scrollTop = prevScroll;
+  if (footEl) {
+    if (st.page && st.page.hasMore) {
+      footEl.innerHTML = `<button type="button" class="small ghost" ${st.loadingMore ? 'disabled' : ''} onclick="bgRpLoadMore()">${st.loadingMore ? '加载中…' : `加载更多（已加载 ${st.items.length}${st.total ? ` / 共 ${st.total} ${st.isUp ? '个视频' : '集'}` : ''}）`}</button>`;
+    } else {
+      footEl.innerHTML = `<span class="muted">${st.q.trim() ? `匹配 ${vis.length} /` : '已显示全部'} ${st.items.length} ${st.isUp ? '个视频' : '集'}</span>`;
+    }
+  }
+}
+
+function bgRpSetSearch(v) {
+  if (!bgRowPick) return;
+  bgRowPick.q = v;
+  bgRpRenderList(false);
+}
+
+function bgRpToggleOrder() {
+  if (!bgRowPick) return;
+  bgRowPick.order = bgRowPick.order === 'desc' ? 'asc' : 'desc';
+  const btn = $('#bg-rp-order');
+  if (btn) btn.textContent = bgRpOrderLabel();
+  bgRpRenderList(false);
+}
+
+async function bgRpLoadMore() {
+  const st = bgRowPick;
+  if (!st || !st.page || !st.page.hasMore || st.loadingMore) return;
+  const reqId = bgRpReqId;
+  st.loadingMore = true;
+  bgRpRenderList(false);
+  const item = bgData.items.find(x => x.id === st.itemId) || {};
+  const cat = (bgData.categories.find(c => c.id === item.category_id) || {}).name || '';
+  try {
+    const d = await api('/api/bangumi/episodes', { json: { link: item.link || '', sync_url: item.sync_url || '', title: item.title || '', category: cat, pn: st.page.pn } });
+    if (reqId !== bgRpReqId || !bgRowPick) return;
+    const seen = new Set(st.items.map(bgEpMatchKey));
+    for (const it of (d.items || [])) {
+      const k = bgEpMatchKey(it);
+      if (!seen.has(k)) { seen.add(k); st.items.push(it); }
+    }
+    st.page = d.page || st.page;
+    if (d.total) {
+      const curT = parseFloat(st.total), newT = parseFloat(d.total);
+      if (isNaN(curT) || (!isNaN(newT) && newT > curT)) st.total = d.total;
+    }
+    st.loadingMore = false;
+    bgRpRenderList(false);
+  } catch (e) {
+    if (reqId !== bgRpReqId || !bgRowPick) return;
+    st.loadingMore = false;
+    toast('加载更多失败：' + e.message, 'err');
+    bgRpRenderList(false);
+  }
+}
+
+async function bgRpSelect(key) {
+  const st = bgRowPick;
+  if (!st || st.savingKey) return;
+  const it = st.items.find(x => bgEpMatchKey(x) === key);
+  const dbItem = bgData.items.find(x => x.id === st.itemId);
+  if (!it || !dbItem) return;
+  st.savingKey = key;
+  bgRpRenderList(false);
+  const newEp = it.ep != null ? String(it.ep) : String(dbItem.episode || '');
+  const newWatched = it.url || dbItem.watched_url || '';
+  let newTotal = String(dbItem.total || '');
+  const curT = parseFloat(newTotal), listT = parseFloat(st.total);
+  if (!isNaN(listT) && (isNaN(curT) || listT > curT)) newTotal = String(st.total);
+  const label = st.isUp ? `「${it.title}」` : `第 ${it.ep} 集${it.title ? ' · ' + it.title : ''}`;
+  try {
+    await api('/api/cf/bangumi/action', { json: {
+      action: 'item.save', id: dbItem.id, title: dbItem.title, author: dbItem.author || '', image: dbItem.image || '',
+      link: dbItem.link || '', intro: dbItem.intro || '', episode: newEp, total: newTotal,
+      sync_url: dbItem.sync_url || '', watched_url: newWatched, status: dbItem.status || '在看',
+      category_id: dbItem.category_id, sort: dbItem.sort || 0,
+    } });
+    bgRpClose();
+    toast(`已更新「${dbItem.title}」：看完 ${label}`, 'ok');
+    await bgRefreshTable();
+  } catch (e) {
+    if (bgRowPick === st) { st.savingKey = ''; bgRpRenderList(false); }
+  }
+}
+
+// 只刷新表格(点选保存后),不重绘编辑表单以免丢失正在填的内容
+async function bgRefreshTable() {
+  try {
+    const fresh = await api('/api/cf/bangumi');
+    bgData.categories = fresh.categories || [];
+    bgData.items = fresh.items || [];
+    const wrap = $('#bg-table-wrap');
+    if (wrap) wrap.innerHTML = bgRenderTable();
+  } catch (e) { /* api 已提示 */ }
+}
+
+// ---------- 表单内「选集」爬取与点选(新增/编辑时用) ----------
+function bgEpReset() {
+  bgEpReqId++;
+  bgEpState = null;
+  const box = $('#bg-ep-picker');
+  if (box) { box.style.display = 'none'; box.innerHTML = ''; }
+  const btn = $('#bg-ep-btn');
+  if (btn) { btn.disabled = false; btn.textContent = '选集'; }
+}
+
+function bgEpMatchKey(item) {
+  if (!item) return '';
+  if (item.bvid) return 'bv:' + item.bvid;
+  if (item.url) return 'u:' + item.url;
+  return 'ep:' + item.ep + '|' + (item.title || '');
+}
+
+function bgEpCurrentKey() {
+  const w = ($('#bg-f-watched') && $('#bg-f-watched').value || '').trim();
+  const bv = (w.match(/video\/(BV[0-9A-Za-z]+)/) || [])[1];
+  if (bv) return 'bv:' + bv;
+  const epId = (w.match(/bangumi\/play\/ep(\d+)/) || [])[1];
+  if (epId) return 'u:https://www.bilibili.com/bangumi/play/ep' + epId;
+  if (w) return 'u:' + w;
+  const ep = ($('#bg-f-episode') && $('#bg-f-episode').value || '').trim();
+  return ep ? 'epOnly:' + ep : '';
+}
+
+function bgEpIsSelected(item) {
+  if (!bgEpState) return false;
+  const k = bgEpMatchKey(item);
+  if (bgEpState.selectedKey) return k === bgEpState.selectedKey;
+  const cur = bgEpState.initialKey || '';
+  if (!cur) return false;
+  if (cur.startsWith('epOnly:')) return !bgEpState.isUp && String(item.ep) === cur.slice(7);
+  return k === cur;
+}
+
+async function bgFetchEpisodes(loadMore) {
+  const link = ($('#bg-f-link') && $('#bg-f-link').value || '').trim();
+  const sync_url = ($('#bg-f-syncurl') && $('#bg-f-syncurl').value || '').trim();
+  const title = ($('#bg-f-title') && $('#bg-f-title').value || '').trim();
+  const catSel = $('#bg-f-cat');
+  const category = catSel && catSel.selectedOptions && catSel.selectedOptions[0] ? catSel.selectedOptions[0].textContent : '';
+  const box = $('#bg-ep-picker');
+  const btn = $('#bg-ep-btn');
+  if (!box) return;
+
+  const isMore = !!loadMore && bgEpState && bgEpState.page && bgEpState.page.hasMore;
+  const pn = isMore ? bgEpState.page.pn : 1;
+
+  const reqId = ++bgEpReqId;
+  if (!isMore) {
+    box.style.display = 'block';
+    box.innerHTML = '<div class="bg-ep-loading">⏳ 正在爬取集数 / 视频列表…</div>';
+    if (btn) { btn.disabled = true; btn.textContent = '爬取中…'; }
+  } else {
+    bgEpState.loadingMore = true;
+    bgEpRenderListOnly();
+  }
+
+  try {
+    const d = await api('/api/bangumi/episodes', { json: { link, sync_url, title, category, pn } });
+    if (reqId !== bgEpReqId) return; // 已切换条目或关闭表单
+    const isUp = d.kind === 'up';
+    if (!isMore) {
+      // 新增条目时顺手补齐空字段,不覆盖用户已填内容
+      if (d.upName || d.title) {
+        if (!$('#bg-f-title').value.trim()) $('#bg-f-title').value = d.upName || d.title;
+        if (d.upName && !$('#bg-f-author').value.trim()) $('#bg-f-author').value = d.upName;
+      }
+      if (d.normalizedUrl) {
+        if (!$('#bg-f-link').value.trim()) $('#bg-f-link').value = d.normalizedUrl;
+        if (!$('#bg-f-syncurl').value.trim() && (isUp || d.episodic && /space\.bilibili\.com/.test(d.normalizedUrl))) {
+          $('#bg-f-syncurl').value = d.normalizedUrl;
+        }
+      }
+      if (d.total) {
+        const curT = parseFloat($('#bg-f-total').value);
+        const newT = parseFloat(d.total);
+        if (isNaN(curT) || (!isNaN(newT) && newT > curT)) $('#bg-f-total').value = d.total;
+      }
+      bgEpState = {
+        isUp,
+        source: d.source || '',
+        total: d.total || '',
+        items: d.items || [],
+        page: d.page || { pn: 1, total: (d.items || []).length, loaded: (d.items || []).length, hasMore: false },
+        q: '',
+        order: 'desc',
+        selectedKey: '',
+        selectedLabel: '',
+        initialKey: bgEpCurrentKey(),
+        loadingMore: false,
+        reqParams: { link: $('#bg-f-link').value.trim(), sync_url: $('#bg-f-syncurl').value.trim(), title: $('#bg-f-title').value.trim(), category },
+      };
+      bgEpRenderPicker(true);
+    } else {
+      const seen = new Set(bgEpState.items.map(bgEpMatchKey));
+      for (const it of (d.items || [])) {
+        const k = bgEpMatchKey(it);
+        if (!seen.has(k)) { seen.add(k); bgEpState.items.push(it); }
+      }
+      bgEpState.page = d.page || bgEpState.page;
+      if (d.total) {
+        const curT = parseFloat(bgEpState.total);
+        const newT = parseFloat(d.total);
+        if (isNaN(curT) || (!isNaN(newT) && newT > curT)) bgEpState.total = d.total;
+      }
+      bgEpState.loadingMore = false;
+      bgEpRenderPicker(false);
+    }
+  } catch (e) {
+    if (reqId !== bgEpReqId) return;
+    if (!isMore) {
+      box.innerHTML = `<div class="bg-ep-head"><span class="errbox" style="margin:0;flex:1">爬取失败：${esc(e.message)}</span><button type="button" class="small ghost" onclick="bgEpReset()">收起</button></div>`;
+    } else if (bgEpState) {
+      bgEpState.loadingMore = false;
+      toast('加载更多失败：' + e.message, 'err');
+      bgEpRenderListOnly();
+    }
+  } finally {
+    if (reqId === bgEpReqId && btn) { btn.disabled = false; btn.textContent = '选集'; }
+  }
+}
+
+function bgEpVisibleItems() {
+  if (!bgEpState) return [];
+  const q = bgEpState.q.trim().toLowerCase();
+  let list = bgEpState.items.slice();
+  if (bgEpState.order === 'asc') list.reverse();
+  if (q) {
+    list = list.filter(it => {
+      const hay = bgEpState.isUp
+        ? String(it.title || '').toLowerCase()
+        : (`第${it.ep}集 ${it.ep} ${it.title || ''} ${it.rawTitle || ''}`).toLowerCase();
+      return hay.includes(q);
+    });
+  }
+  return list;
+}
+
+function bgEpRenderPicker(scrollToSelected) {
+  const box = $('#bg-ep-picker');
+  if (!box || !bgEpState) return;
+  const st = bgEpState;
+  const totalLabel = st.isUp
+    ? `共 ${esc(st.page.total || st.items.length)} 个视频${st.page.hasMore ? `(已加载 ${st.items.length})` : ''} · 点击选择你看到的视频`
+    : `共 ${esc(st.total || st.items.length)} 集${st.page.hasMore ? `(已加载 ${st.items.length})` : ''} · 点击选择你看到的集数`;
+  box.style.display = 'block';
+  box.innerHTML = `<div class="bg-ep-head">
+      <span class="bg-ep-summary">${totalLabel}</span>
+      <div class="bg-ep-tools">
+        <input type="text" id="bg-ep-q" placeholder="${st.isUp ? '筛选视频标题…' : '筛选集数 / 标题…'}" value="${esc(st.q)}" oninput="bgEpSetSearch(this.value)">
+        <button type="button" class="small ghost" onclick="bgEpToggleOrder()">${st.order === 'desc' ? (st.isUp ? '最新在前' : '倒序') : (st.isUp ? '最早在前' : '正序')}</button>
+        <button type="button" class="small" onclick="bgSaveItem()">保存</button>
+        <button type="button" class="small ghost" onclick="bgEpReset()">收起</button>
+      </div>
+    </div>
+    <div id="bg-ep-selbar" class="bg-ep-selbar" style="display:none"></div>
+    <div id="bg-ep-list" class="bg-ep-list"></div>
+    <div id="bg-ep-foot" class="bg-ep-foot"></div>`;
+  bgEpRenderSelBar();
+  bgEpRenderListOnly(scrollToSelected);
+}
+
+function bgEpRenderSelBar() {
+  const bar = $('#bg-ep-selbar');
+  if (!bar || !bgEpState) return;
+  if (!bgEpState.selectedLabel) {
+    bar.style.display = 'none';
+    bar.innerHTML = '';
+    return;
+  }
+  bar.style.display = 'flex';
+  bar.innerHTML = `<span>已选：<strong>${esc(bgEpState.selectedLabel)}</strong>（已填入上方「看完」与链接，点右侧或下方「保存」生效）</span>`;
+}
+
+function bgEpRenderListOnly(scrollToSelected) {
+  const listEl = $('#bg-ep-list');
+  const footEl = $('#bg-ep-foot');
+  if (!listEl || !bgEpState) return;
+  const st = bgEpState;
+  const vis = bgEpVisibleItems();
+  const prevScroll = listEl.scrollTop;
+  if (!vis.length) {
+    listEl.innerHTML = `<div class="empty" style="padding:20px 0">${st.q ? '没有匹配的结果' : '列表为空'}</div>`;
+  } else {
+    listEl.innerHTML = vis.map(it => {
+      const sel = bgEpIsSelected(it);
+      const key = bgEpMatchKey(it);
+      // UP 主模式只显示视频标题;番剧/合集/连载显示集号 + 标题
+      const inner = st.isUp
+        ? `<span class="bg-ep-title">${esc(it.title)}</span>${sel ? '<span class="bg-ep-check">✓ 当前</span>' : ''}`
+        : `<span class="bg-ep-num">第 ${esc(it.ep)} 集</span><span class="bg-ep-title">${esc(it.title || '')}</span>${sel ? '<span class="bg-ep-check">✓ 当前</span>' : ''}`;
+      return `<div class="bg-ep-row${sel ? ' is-selected' : ''}" data-key="${esc(key)}" onclick="bgEpSelect(this.dataset.key)">${inner}</div>`;
+    }).join('');
+  }
+  if (scrollToSelected) {
+    const selEl = listEl.querySelector('.bg-ep-row.is-selected');
+    if (selEl) selEl.scrollIntoView({ block: 'nearest' });
+  } else {
+    listEl.scrollTop = prevScroll;
+  }
+  if (footEl) {
+    if (st.page && st.page.hasMore) {
+      footEl.innerHTML = `<button type="button" class="small ghost" ${st.loadingMore ? 'disabled' : ''} onclick="bgFetchEpisodes(true)">${st.loadingMore ? '加载中…' : `加载更多（已加载 ${st.items.length} / ${st.page.total}）`}</button>`;
+    } else {
+      footEl.innerHTML = `<span class="muted">${st.q.trim() ? `匹配 ${vis.length} /` : '已显示全部'} ${st.items.length} ${st.isUp ? '个视频' : '集'}</span>`;
+    }
+  }
+}
+
+function bgEpSetSearch(v) {
+  if (!bgEpState) return;
+  bgEpState.q = v;
+  bgEpRenderListOnly(false);
+}
+
+function bgEpToggleOrder() {
+  if (!bgEpState) return;
+  bgEpState.order = bgEpState.order === 'desc' ? 'asc' : 'desc';
+  bgEpRenderPicker(false);
+}
+
+function bgEpSelect(key) {
+  if (!bgEpState) return;
+  const it = bgEpState.items.find(x => bgEpMatchKey(x) === key);
+  if (!it) return;
+  bgEpState.selectedKey = key;
+  if (it.ep) $('#bg-f-episode').value = it.ep;
+  if (it.url) $('#bg-f-watched').value = it.url;
+  if (bgEpState.total) {
+    const curT = parseFloat($('#bg-f-total').value);
+    const newT = parseFloat(bgEpState.total);
+    if (isNaN(curT) || (!isNaN(newT) && newT > curT)) $('#bg-f-total').value = bgEpState.total;
+  }
+  bgEpState.selectedLabel = bgEpState.isUp
+    ? it.title
+    : `第 ${it.ep} 集${it.title ? ' · ' + it.title : ''}`;
+  bgEpRenderSelBar();
+  bgEpRenderListOnly(false);
+  toast(`已选：${bgEpState.selectedLabel}（点保存生效）`, 'ok');
+}
 
 async function bgSaveItem() {
   const title = $('#bg-f-title').value.trim();
@@ -1479,7 +2150,7 @@ async function bgSaveItem() {
     category_id: $('#bg-f-cat').value ? Number($('#bg-f-cat').value) : null, sort: Number($('#bg-f-sort').value) || 0 } });
   toast('已保存,线上即时生效', 'ok');
   await bgReload();
-  $('#bg-form-panel').style.display = 'none';
+  bgCloseForm();
 }
 async function bgDelItem(id) {
   if (!(await confirmBox('删除该条目?线上数据,不可恢复!'))) return;

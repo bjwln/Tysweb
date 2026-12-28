@@ -15,12 +15,19 @@ nav#nav
   #menus
     if theme.search.use
       #search-button
-        span.site-page.social-icon.search
-          i.fas.fa-search.fa-fw
+        button.site-page.social-icon.search(type="button" aria-label="搜索")
+          svg(width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true")
+            circle(cx="10" cy="10" r="7")
+            path(d="m15 15 6 6")
           span= ' ' + _p('search.title')
     if theme.menu
       != partial('includes/header/menu_item', {}, {cache: true})
 
-      #toggle-menu
-        span.site-page
-          i.fas.fa-bars.fa-fw
+      if isJournal && theme.darkmode.enable && theme.darkmode.button
+        button.journal-mode(type="button" aria-label="切换深浅色" onclick="document.getElementById('darkmode').click()")
+          svg(width="18" height="18" viewBox="0 0 20 20" aria-hidden="true")
+            circle(cx="10" cy="10" r="8" fill="none" stroke="currentColor" stroke-width="1.6")
+            path(d="M10 2a8 8 0 0 1 0 16Z" fill="currentColor")
+      button#toggle-menu(type="button" aria-label="打开导航" aria-controls="sidebar-menus")
+        svg(width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true")
+          path(d="M3 5h18M3 12h18M3 19h18")

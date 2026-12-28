@@ -3,18 +3,14 @@
 
   const CACHE_KEY = 'bangumi-cache-v1'
   const grid = document.getElementById('bangumi-grid')
+  const tabs = document.getElementById('bangumi-tabs')
   if (!grid) return
   const loading = document.getElementById('bangumi-loading')
   const fallback = document.getElementById('bangumi-fallback')
 
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
-  const episodeText = ep => {
-    const t = String(ep == null ? '' : ep).trim()
-    if (!t) return ''
-    return t === '看完' ? '看完' : `看完第 ${t} 集`
-  }
-  const STATUS_COLOR = { '在看': '#3b82f6', '想看': '#f59e0b', '看完': '#22c55e', '弃': '#71717a' }
-
+  const safeUrl = url => /^(https?:\/\/|\/[^/])/i.test(url || '') ? esc(url) : ''
+  let active = ''
   let lastJson = ''
 
   // 未看集数:有 total 且 > 已看时为落后集数,否则 null(看完/还没更新的/没填集数)
@@ -26,86 +22,69 @@
   }
 
   const cardHTML = item => {
-    const statusColor = STATUS_COLOR[item.status] || '#71717a'
-    const epNum = parseFloat(item.episode)
-    const totalNum = parseFloat(item.total)
-    const hasNew = item.total && !isNaN(totalNum) && (isNaN(epNum) || totalNum > epNum)
-    const unwatched = unwatchedOf(item)
-    const epBadge = item.episode
-      ? `<span class="bangumi-episode${hasNew ? ' is-new' : ''}">${esc(episodeText(item.episode))}</span>`
-      : ''
-    const totalBadge = item.total
-      ? `<span class="bangumi-total${hasNew ? ' is-new' : ''}">更新至 ${esc(item.total)} 集</span>`
-      : ''
-    // 有「未看 N 集」角标时占掉分类角标的位置(同位不重叠)
-    const unwatchBadge = unwatched != null && unwatched > 0
-      ? `<span class="bangumi-unwatch">未看 ${unwatched} 集</span>`
-      : ''
-    // UP主条目用自动同步的最新视频封面(实时),其余用海报;都按 2:3 裁切,网格整齐
-    const coverSrc = item.latest_cover || item.image
-    const inner = `<div class="bangumi-cover">
-        <img src="${esc(coverSrc)}" alt="${esc(item.title)}封面" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='${esc(item.image)}'">
-        ${item.category_name && !unwatchBadge ? `<span class="bangumi-category">${esc(item.category_name)}</span>` : ''}
-        ${unwatchBadge}${epBadge}${totalBadge}
-      </div>
-      <div class="bangumi-info">
-        <div class="bangumi-title">${esc(item.title)}</div>
-        ${(item.author || item.status) ? `<div class="bangumi-meta-row">${item.author ? `<span class="bangumi-author">${esc(item.author)}</span>` : ''}${item.status ? `<span class="bangumi-status" style="--st:${statusColor}">${esc(item.status)}</span>` : ''}</div>` : ''}
-        ${item.latest_title ? `<div class="bangumi-latest"><i class="fas fa-play" aria-hidden="true"></i><span>最新：${esc(item.latest_title)}</span></div>` : ''}
-        ${item.intro ? `<div class="bangumi-intro">${esc(item.intro)}</div>` : ''}
+    const cover = safeUrl(item.latest_cover) || safeUrl(item.image)
+    const poster = !item.latest_cover && ['番剧', '电影', '电视剧'].includes(item.category_name)
+    const left = unwatchedOf(item)
+    const ep = parseFloat(item.episode), total = parseFloat(item.total)
+    const progress = total > 0 && ep >= 0
+      ? `<div class="j-meter"><span style="width:${Math.min(100, ep / total * 100)}%"></span></div>
+         <div class="j-progress"><span>${ep} / ${total} 集</span><strong>${left ? '余 ' + left + ' 集' : '已追平'}</strong></div>`
+      : `<p>${item.episode ? (item.episode === '看完' ? '已看完' : '看到第 ' + esc(item.episode) + ' 集') : item.total ? '更新至 ' + esc(item.total) + ' 集' : esc(item.status)}</p>`
+    const link = safeUrl(item.link), watched = safeUrl(item.watched_url), latest = safeUrl(item.latest_url)
+    const href = link || watched || latest
+    const image = cover ? `<img src="${cover}" data-backup="${safeUrl(item.image)}" loading="lazy" decoding="async" alt="" referrerpolicy="no-referrer">` : ''
+    const meta = [item.author !== item.title && item.author, item.status].filter(Boolean).map(esc).join(' · ')
+    const body = `${image ? `<div class="j-cover${poster ? ' poster' : ''}">${image}</div>` : ''}
+      <div class="j-show-body">
+        <h3>${href ? `<a href="${href}" target="_blank" rel="noopener noreferrer">${esc(item.title)}</a>` : esc(item.title)}</h3>
+        ${meta ? `<small>${meta}</small>` : ''}
+        ${progress}
       </div>`
-    // UP主条目有最新视频地址时优先跳「接下来该看的」那支
-    const href = item.latest_url || item.link
-    return href
-      ? `<a class="bangumi-card" href="${esc(href)}" target="_blank" rel="noopener noreferrer" title="${esc(item.title)}">${inner}</a>`
-      : `<div class="bangumi-card">${inner}</div>`
+    return `<article class="j-show">${body}
+      <div class="j-show-foot">
+        ${watched ? `<a href="${watched}" target="_blank" rel="noopener noreferrer">上次看到 ↗</a>` : ''}
+        ${latest ? `<a href="${latest}" target="_blank" rel="noopener noreferrer" title="${esc(item.latest_title)}">最新更新 ↗</a>` : ''}
+        ${item.intro || item.latest_title ? `<details><summary>详情</summary><p>${esc(item.latest_title)}${item.latest_title && item.intro ? ' · ' : ''}${esc(item.intro)}</p></details>` : ''}
+      </div></article>`
   }
 
+  grid.addEventListener('error', e => {
+    const img = e.target
+    if (img.tagName !== 'IMG') return
+    if (img.dataset.backup && img.getAttribute('src') !== img.dataset.backup) img.src = img.dataset.backup
+    else img.parentElement.hidden = true
+  }, true)
+
   const render = data => {
-    const categories = data.categories || []
-    const items = data.items || []
-    let active = null
+    const items = data.items.slice().sort((a, b) => (unwatchedOf(a) ?? Infinity) - (unwatchedOf(b) ?? Infinity))
+    const inProgress = i => i.status === '在看' && i.episode !== '看完'
 
-    const tabs = document.createElement('div')
-    tabs.className = 'bangumi-tabs'
-
-    // 排序:有集数没看的在前(按未看数从小到大),看完的/还没更新的/没填集数的垫底
-    // (Array.prototype.sort 稳定,未看数相同的条目保持原有顺序)
-    const sorted = items.slice().sort((a, b) => {
-      const ua = unwatchedOf(a), ub = unwatchedOf(b)
-      if (ua == null && ub == null) return 0
-      if (ua == null) return 1
-      if (ub == null) return -1
-      return ua - ub
-    })
-
-    const renderGrid = () => {
-      const shown = sorted.filter(i => active == null || i.category_id === active)
-      grid.innerHTML = shown.length
-        ? shown.map(cardHTML).join('')
-        : '<div class="bangumi-empty">这个分类下还没有条目</div>'
+    const categories = (data.categories || []).filter(c => items.some(i => i.category_id === c.id))
+    if (!categories.some(c => String(c.id) === active)) active = ''
+    const count = id => items.filter(i => id === '' || i.category_id === id).length
+    tabs.innerHTML = [{ id: '', name: '全部' }, ...categories].map(c =>
+      `<button type="button" data-id="${esc(c.id)}">${esc(c.name)} <span>${count(c.id)}</span></button>`).join('')
+    const update = () => {
+      for (const b of tabs.children) b.setAttribute('aria-pressed', String(b.dataset.id === active))
+      const groups = new Map()
+      for (const item of items) {
+        if (active && String(item.category_id) !== active) continue
+        const section = item.episode === '看完' || item.status === '看完' ? '已看完'
+          : inProgress(item) ? (unwatchedOf(item) ? '继续观看' : '正在追') : '其他收藏'
+        if (!groups.has(section)) groups.set(section, [])
+        groups.get(section).push(item)
+      }
+      grid.innerHTML = ['继续观看', '正在追', '其他收藏', '已看完'].filter(k => groups.has(k)).map(k =>
+        `<section><h2>${k}</h2><div class="j-shows">${groups.get(k).map(cardHTML).join('')}</div></section>`
+      ).join('') || '<p>暂时没有收藏</p>'
     }
-
-    const renderTabs = () => {
-      const countFor = id => items.filter(i => id == null ? true : i.category_id === id).length
-      tabs.innerHTML = [`<button class="bangumi-tab${active == null ? ' is-active' : ''}" data-id="">全部 <em>${items.length}</em></button>`]
-        .concat(categories.map(c => `<button class="bangumi-tab${active === c.id ? ' is-active' : ''}" data-id="${c.id}">${esc(c.name)} <em>${countFor(c.id)}</em></button>`))
-        .join('')
-    }
-
-    tabs.addEventListener('click', event => {
-      const btn = event.target.closest('.bangumi-tab')
+    tabs.onclick = e => {
+      const btn = e.target.closest('button')
       if (!btn) return
-      active = btn.dataset.id === '' ? null : Number(btn.dataset.id)
-      renderTabs()
-      renderGrid()
-    })
-
-    const oldTabs = grid.parentNode.querySelector('.bangumi-tabs')
-    if (oldTabs) oldTabs.remove()
-    grid.parentNode.insertBefore(tabs, grid)
-    renderTabs()
-    renderGrid()
+      active = btn.dataset.id
+      update()
+    }
+    update()
   }
 
   const showGrid = data => {
@@ -114,7 +93,7 @@
       render(data)
       lastJson = j
     }
-    grid.hidden = false
+    if (grid) grid.hidden = false
     if (loading) loading.hidden = true
     if (fallback) fallback.hidden = true
   }
@@ -122,7 +101,7 @@
   const showFallback = () => {
     if (fallback) fallback.hidden = false
     if (loading) loading.hidden = true
-    grid.hidden = true
+    if (grid) grid.hidden = true
   }
 
   const readCache = () => {
@@ -141,7 +120,7 @@
     const cached = readCache()
     if (cached) showGrid(cached)
 
-    fetch('/api/bangumi')
+    fetch('/api/bangumi', { signal: AbortSignal.timeout?.(10000) })
       .then(r => (r.ok ? r.json() : Promise.reject(new Error('bad status'))))
       .then(data => {
         if (!data || !Array.isArray(data.items)) throw new Error('bad data')

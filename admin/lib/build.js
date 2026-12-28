@@ -56,6 +56,11 @@ function git(cwd, args, env = {}) {
   });
 }
 
+async function localChangeCount(cwd = U.ROOT) {
+  const result = await git(cwd, ['--no-optional-locks', 'status', '--porcelain', '-uall', '--', ...BLOG_PATHS]);
+  return result.err ? null : result.stdout.split(/\r?\n/).filter(Boolean).length;
+}
+
 function gitError(command, result) {
   const detail = (result.stderr || result.stdout || result.err?.message || '').trim();
   return new Error(`${command} 失败${result.err ? `(退出码 ${result.err.code})` : ''}${detail ? `: ${detail}` : ''}`);
@@ -240,6 +245,6 @@ function status() {
 }
 
 module.exports = {
-  BLOG_PATHS, commitBlogChanges,
+  BLOG_PATHS, commitBlogChanges, localChangeCount,
   generate, publish, previewStart, previewStop, previewStatus, status,
 };

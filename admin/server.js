@@ -66,14 +66,21 @@ app.get('/api/dashboard', U.wrap(async (req, res) => {
     posts.listPosts('post'), posts.listPosts('draft').catch(() => []), taxonomy.summary(), trash.listTrash(),
   ]);
   const words = postList.reduce((n, p) => n + p.words, 0);
-  const cfSummary = await cf.summary().catch(err => ({ error: err.message }));
+  const recentEdits = [...postList.map(p => ({ ...p, kind: 'post' })), ...draftList.map(p => ({ ...p, kind: 'draft' }))]
+    .sort((a, b) => b.mtime - a.mtime).slice(0, 8);
+  const [cfSummary, pages, changes, watch] = await Promise.all([
+    cf.summary().catch(err => ({ error: err.message })), cf.listPages().catch(() => []),
+    build.localChangeCount(), cf.listBangumi().catch(() => null),
+  ]);
   res.json({
     posts: postList.length, drafts: draftList.length, trash: tr.length,
     tags: tax.tags.length, categories: tax.categories.length, words,
     totalPv: cfSummary.totalPv, totalUv: cfSummary.totalUv, commentCount: cfSummary.commentCount,
     cfError: cfSummary.error || null,
     recent: postList.slice(0, 8),
-    topPosts: (await cf.listPages().catch(() => [])).slice(0, 8),
+    recentEdits, changes,
+    watchUpdates: watch ? watch.items.filter(i => i.status === '在看' && parseFloat(i.total) > parseFloat(i.episode)).length : null,
+    topPosts: pages.slice(0, 8),
   });
 }));
 
@@ -168,6 +175,10 @@ app.post('/api/cf/bangumi/action', U.wrap(async (req, res) => res.json(await cf.
 // 自动同步「更新至」集数:遍历条目,按链接类型抓取最新集数并写回线上
 app.post('/api/bangumi/sync', U.wrap(async (req, res) => {
   res.json(await bangumisync.syncAll());
+}));
+// 后台「选集」爬取:按链接拉取集数列表(UP主返回视频标题列表),纯只读
+app.post('/api/bangumi/episodes', U.wrap(async (req, res) => {
+  res.json(await bangumisync.fetchEpisodes(req.body || {}));
 }));
 // 清理 Cloudflare Pages 历史部署(Deployment Storage 免费额度 10GB,超限自动删最旧的)
 app.post('/api/cf/deployments/cleanup', U.wrap(async (req, res) => res.json(await cfdeploy.cleanup({ keep: req.body?.keep }))));

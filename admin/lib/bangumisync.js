@@ -673,4 +673,303 @@ async function syncAll(dryRun) {
   return { results };
 }
 
-module.exports = { fetchTotal, syncAll, fetchUpInfo, fetchJson, reconcileEpisode };
+// ---------- 后台「选集」爬取:按条目链接拉取可选的集数/视频列表 ----------
+// B站 UP主空间(space.bilibili.com/<mid>) → 返回视频列表(无编号UP只显示视频标题,支持分页加载更多);
+// B站 番剧(ss/ep) → 返回正片分集列表;
+// B站 普通视频(BV) → 返回合集(ugc_season)或分P(pages)列表。
+// 纯只读,不写线上数据。
+function extractSpaceMid(url) {
+  const m = String(url || '').match(/(?:space|m)\.bilibili\.com\/(?:space\/)?(\d+)/);
+  return m ? m[1] : '';
+}
+
+function cleanEpTitle(rawTitle) {
+  const s = String(rawTitle || '').trim();
+  const stripped = s.replace(/^[【\[]?第\s*\d+\s*[集话][】\]]?[，,：:\s\-—]*/, '').trim();
+  return stripped || s;
+}
+
+async function fetchEpisodes(opts) {
+  const link = String((opts && opts.link) || '').trim();
+  const syncUrl = String((opts && opts.sync_url) || '').trim();
+  const fallbackTitle = String((opts && opts.title) || '').trim();
+  const category = String((opts && opts.category) || '').trim();
+  const startPn = Math.max(1, Number(opts && opts.pn) || 1);
+  const maxPages = Math.min(10, Math.max(1, Number(opts && opts.pages) || 6));
+
+  // ---- 1. B站 UP主空间(sync_url 优先,其次 link) ----
+  const syncMid = extractSpaceMid(syncUrl);
+  const linkMid = extractSpaceMid(link);
+  const mid = syncMid || linkMid;
+  if (mid) {
+    const normalizedUrl = 'https://space.bilibili.com/' + mid;
+    let upName = '', upSign = '', cardTotal = 0;
+    try {
+      const c = await fetchJson('https://api.bilibili.com/x/web-interface/card?mid=' + mid, normalizedUrl);
+      if (c && c.code === 0 && c.data && c.data.card) {
+        upName = String(c.data.card.name || '').trim();
+        upSign = String(c.data.card.sign || '').replace(/\s+/g, ' ').trim();
+        cardTotal = Number(c.data.archive_count) || 0;
+      }
+    } catch { /* 拿不到 UP 名不影响列表 */ }
+
+    const PS = 50;
+    const rawRows = [];
+    const seenBv = new Set();
+    let pageTotal = cardTotal;
+    let pagesFetched = 0;
+    let lastRowsLen = 0;
+    let lastErr = '';
+    for (let i = 0; i < maxPages; i++) {
+      const curPn = startPn + i;
+      let rows = null;
+      for (let attempt = 0; attempt < 2 && rows == null; attempt++) {
+        try {
+          const d = await fetchJson('https://api.bilibili.com/x/series/recArchivesByKeywords?mid=' + mid +
+            '&keywords=&ps=' + PS + '&pn=' + curPn, normalizedUrl);
+          if (d.code === 0 && d.data) {
+            rows = d.data.archives || [];
+            if (d.data.page && d.data.page.total) pageTotal = Number(d.data.page.total) || pageTotal;
+          } else {
+            lastErr = (d && d.message) || 'UP主空间数据为空';
+          }
+        } catch (e) { lastErr = e.message; }
+        if (rows == null) await new Promise(r2 => setTimeout(r2, 1000));
+      }
+      if (rows == null) break;
+      pagesFetched++;
+      lastRowsLen = rows.length;
+      for (const a of rows) {
+        if (!a.bvid || seenBv.has(a.bvid)) continue;
+        seenBv.add(a.bvid);
+        rawRows.push(a);
+      }
+      if (rows.length < PS) break;
+      if (pageTotal > 0 && curPn * PS >= pageTotal) break;
+      if (i + 1 < maxPages) await new Promise(r2 => setTimeout(r2, 150));
+    }
+
+    if (!rawRows.length) {
+      throw new Error((lastErr || '未获取到该UP主的投稿列表') + '(可能被B站风控,请稍后重试)');
+    }
+
+    const lastPn = startPn + Math.max(1, pagesFetched) - 1;
+    const hasMore = pageTotal > 0 ? (lastPn * PS < pageTotal && lastRowsLen === PS) : lastRowsLen === PS;
+    const nextPage = lastPn + 1;
+
+    // 与 buildUpResult 保持同一过滤口径
+    const isPreview = a => /预告/.test(String(a.title || '').split(/[，,]/)[0]);
+    const isCharge = a => /充电/.test(String(a.title || ''));
+    let real = rawRows.filter(a => !isCharge(a) && !isPreview(a));
+    if (!real.length) real = rawRows;
+
+    // 判断是否「纯 UP 主(只显示视频标题)」还是「带集号的连载UP(如元武帝虾仁/我在大明那些年)」
+    const explicitUp = category === 'UP主' || !!linkMid;
+    const isComp = a => /一口气看完|合集/.test(String(a.title || '')) || /第\s*\d+\s*[-~～到至]\s*\d+\s*[集话]/.test(String(a.title || ''));
+    const numberedCount = real.filter(a => !isComp(a) && epNo(a.title) != null).length;
+    const episodic = !explicitUp && (numberedCount >= 2 || (real.length <= 3 && numberedCount >= 1));
+
+    const latestCover = real[0] && real[0].pic ? String(real[0].pic).replace(/^http:\/\//, 'https://') : '';
+
+    if (episodic) {
+      const epList = real.filter(a => !isComp(a) && epNo(a.title) != null);
+      const maxEp = epList.length ? Math.max(...epList.map(a => epNo(a.title))) : 0;
+      const items = epList.map(a => {
+        const n = epNo(a.title);
+        const raw = String(a.title || '');
+        const cleaned = cleanEpTitle(raw);
+        return {
+          ep: String(n),
+          title: cleaned === raw && /^第\s*\d+\s*[集话]$/.test(raw) ? '' : cleaned,
+          rawTitle: raw,
+          url: 'https://www.bilibili.com/video/' + a.bvid,
+          bvid: a.bvid,
+          pubdate: a.pubdate || 0,
+        };
+      });
+      return {
+        ok: true,
+        kind: 'episode',
+        episodic: true,
+        source: 'UP主连载',
+        upName,
+        upSign,
+        title: upName,
+        normalizedUrl,
+        total: maxEp ? String(maxEp) : String(epList.length),
+        latest_cover: latestCover,
+        items,
+        page: { pn: nextPage, ps: PS, total: pageTotal || rawRows.length, loaded: items.length, hasMore },
+      };
+    }
+
+    // UP 主模式:只显示视频标题,点击时按投稿序号(总条数 - 索引)写入「看完」并记录视频链接
+    const totalNum = (!hasMore && startPn === 1) ? real.length : Math.max(pageTotal, real.length);
+    const baseOffset = (startPn - 1) * PS;
+    const items = real.map((a, idx) => ({
+      ep: String(Math.max(1, totalNum - baseOffset - idx)),
+      title: String(a.title || ''),
+      rawTitle: String(a.title || ''),
+      url: 'https://www.bilibili.com/video/' + a.bvid,
+      bvid: a.bvid,
+      pubdate: a.pubdate || 0,
+    }));
+    return {
+      ok: true,
+      kind: 'up',
+      episodic: false,
+      source: 'UP主投稿',
+      upName,
+      upSign,
+      title: upName,
+      normalizedUrl,
+      total: String(totalNum),
+      latest_cover: latestCover,
+      items,
+      page: { pn: nextPage, ps: PS, total: pageTotal || rawRows.length, loaded: items.length, hasMore },
+    };
+  }
+
+  // ---- 2. B站番剧(ss/ep) ----
+  const pgcUrl = [syncUrl, link].find(u => /bangumi\/play\/(ss|ep)\d+/.test(u)) || '';
+  if (pgcUrl) {
+    const m = pgcUrl.match(/bangumi\/play\/(ss|ep)(\d+)/);
+    const q = m[1] === 'ss' ? 'season_id=' + m[2] : 'ep_id=' + m[2];
+    const d = await fetchJson('https://api.bilibili.com/pgc/view/web/season?' + q);
+    const r = d && d.result;
+    if (!r) throw new Error((d && d.message) || '番剧数据为空');
+    const eps = r.episodes || [];
+    const isPreview = e => /预告|抢先看/.test(String(e && e.badge || '') + String(e && e.title || '') + String(e && e.long_title || ''));
+    const valid = eps.filter(e => !isPreview(e));
+    const items = valid.map((e, idx) => {
+      const numStr = firstNum(e.title, e.long_title) || String(idx + 1);
+      const num = Number(numStr);
+      const shortT = String(e.title || '').trim();
+      const longT = String(e.long_title || '').trim();
+      const sub = longT && longT !== shortT && longT !== ('第' + numStr + '集') && longT !== ('第' + numStr + '话') ? longT : '';
+      return {
+        ep: String(Number.isFinite(num) && num > 0 ? num : numStr),
+        title: sub || (shortT && !/^\d+$/.test(shortT) ? shortT : ''),
+        rawTitle: longT || shortT,
+        url: e.id ? 'https://www.bilibili.com/bangumi/play/ep' + e.id : '',
+        bvid: String(e.bvid || ''),
+        pubdate: Number(e.pub_time) || 0,
+      };
+    }).filter(x => x.ep && !isNaN(Number(x.ep)));
+    items.sort((a, b) => Number(a.ep) - Number(b.ep));
+    if (!items.length) throw new Error('未从该番剧解析到正片分集');
+    const maxEp = Math.max(...items.map(x => Number(x.ep)));
+    return {
+      ok: true,
+      kind: 'episode',
+      episodic: true,
+      source: 'B站番剧',
+      upName: '',
+      upSign: '',
+      title: String(r.title || ''),
+      total: String(maxEp),
+      items,
+      page: { pn: 1, ps: items.length, total: items.length, loaded: items.length, hasMore: false },
+    };
+  }
+
+  // ---- 3. B站普通视频(BV) → 合集 / 分P / 单视频 ----
+  const bvUrl = [syncUrl, link].find(u => /video\/(BV[0-9A-Za-z]+)/.test(u)) || '';
+  if (bvUrl) {
+    const bv = bvUrl.match(/video\/(BV[0-9A-Za-z]+)/)[1];
+    const v = await viewVideo(bv);
+    if (!v) {
+      throw new Error('视频链接已失效或无法访问(可能已被删除),请更换有效链接或在「同步源」填写 UP 主空间地址');
+    }
+    const upName = (v.owner && v.owner.name) || '';
+    if (v.ugc_season && Array.isArray(v.ugc_season.sections)) {
+      const raw = [];
+      for (const s of v.ugc_season.sections) {
+        for (const e of (s.episodes || [])) raw.push(e);
+      }
+      const items = raw.map((e, idx) => {
+        const ebv = String(e.bvid || '');
+        const t = String(e.title || (e.page && e.page.part) || (e.arc && e.arc.title) || '');
+        const n = epNo(t);
+        const numStr = n != null ? String(n) : (firstNum(t) || String(idx + 1));
+        const cleaned = cleanEpTitle(t);
+        return {
+          ep: numStr,
+          title: cleaned === t && /^第\s*\d+\s*[集话]$/.test(t) ? '' : cleaned,
+          rawTitle: t,
+          url: ebv ? 'https://www.bilibili.com/video/' + ebv : '',
+          bvid: ebv,
+          pubdate: (e.arc && e.arc.pubdate) || 0,
+        };
+      });
+      if (!items.length) throw new Error('该合集内没有分集');
+      const maxEp = Math.max(...items.map(x => Number(x.ep) || 0));
+      return {
+        ok: true,
+        kind: 'episode',
+        episodic: true,
+        source: 'B站合集「' + (v.ugc_season.title || '') + '」',
+        upName,
+        upSign: '',
+        title: String(v.ugc_season.title || ''),
+        total: String(maxEp || items.length),
+        items,
+        page: { pn: 1, ps: items.length, total: items.length, loaded: items.length, hasMore: false },
+      };
+    }
+    if (Array.isArray(v.pages) && v.pages.length > 1) {
+      const items = v.pages.map((p, idx) => {
+        const pno = p.page || (idx + 1);
+        return {
+          ep: String(pno),
+          title: String(p.part || ('P' + pno)),
+          rawTitle: String(p.part || ''),
+          url: 'https://www.bilibili.com/video/' + bv + '?p=' + pno,
+          bvid: bv,
+          pubdate: v.pubdate || 0,
+        };
+      });
+      return {
+        ok: true,
+        kind: 'episode',
+        episodic: true,
+        source: 'B站分P',
+        upName,
+        upSign: '',
+        title: String(v.title || ''),
+        total: String(items.length),
+        items,
+        page: { pn: 1, ps: items.length, total: items.length, loaded: items.length, hasMore: false },
+      };
+    }
+    // 单支视频兜底:有「第N集」就认它,否则按 1 条返回
+    const n = epNo(v.title);
+    const epStr = n != null ? String(n) : '1';
+    return {
+      ok: true,
+      kind: n != null ? 'episode' : 'up',
+      episodic: n != null,
+      source: 'B站单视频(提示:如需抓取全部投稿,可在「同步源」填 UP 主空间地址)',
+      upName,
+      upSign: '',
+      title: String(v.title || fallbackTitle || ''),
+      total: epStr,
+      items: [{
+        ep: epStr,
+        title: String(v.title || ''),
+        rawTitle: String(v.title || ''),
+        url: 'https://www.bilibili.com/video/' + bv,
+        bvid: bv,
+        pubdate: v.pubdate || 0,
+      }],
+      page: { pn: 1, ps: 1, total: 1, loaded: 1, hasMore: false },
+    };
+  }
+
+  if (/douyin\.com/.test(syncUrl)) {
+    throw new Error('抖音风控较强,暂不支持直接爬取视频列表,请手动填写「看完」');
+  }
+  throw new Error('请先填写 B站番剧链接(ss/ep)、视频链接(BV)或 UP 主空间链接(space.bilibili.com/...)');
+}
+
+module.exports = { fetchTotal, syncAll, fetchUpInfo, fetchEpisodes, fetchJson, reconcileEpisode };

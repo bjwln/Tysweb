@@ -90,6 +90,23 @@
   }
 
   function renderRecentPostViewCount() {
+    var counts = document.querySelectorAll('.j-meta [data-pv-path]');
+    if (counts.length) {
+      fetch(WORKER_URL + '/api/all')
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (data) {
+          if (!data || !Array.isArray(data.data)) return;
+          var views = new Map(data.data.map(function (row) { return [row.path, row.pv]; }));
+          counts.forEach(function (el) {
+            var path = el.dataset.pvPath.replace(/index\.html$/, '').replace(/\/$/, '');
+            var pv = views.get(path);
+            if (typeof pv === 'number') el.textContent = pv.toLocaleString() + ' 次浏览';
+          });
+        })
+        .catch(function () {});
+      return;
+    }
+
     var posts = document.querySelectorAll('#recent-posts .recent-post-item');
     if (!posts.length) return;
 

@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>博客管理端</title>
+<link rel="stylesheet" href="/style.css?v=journal1">
+</head>
+<body>
+<div id="app">
+  <header id="mobile-head"><button class="ghost" id="nav-open" aria-expanded="false" aria-controls="side" onclick="toggleSide(true)">☰ 菜单</button>博客管理端</header>
+  <button id="nav-mask" aria-label="关闭导航" onclick="toggleSide(false)"></button>
+  <aside id="side">
+    <div class="logo"><span>✦</span> ctyyy <small id="site-name">博客管理端</small></div>
+    <nav id="nav">
+      <div class="group">概览</div>
+      <a href="#/dashboard">工作台</a>
+      <div class="group">内容</div>
+      <a href="#/posts">文章</a>
+      <a href="#/research">科研文章</a>
+      <a href="#/drafts">草稿箱</a>
+      <a href="#/pages">页面</a>
+      <a href="#/moyulinks">摸鱼链接</a>
+      <a href="#/trash">回收站</a>
+      <div class="group">资源</div>
+      <a href="#/taxonomy">标签分类</a>
+      <a href="#/media">媒体库</a>
+      <div class="group">线上</div>
+      <a href="#/bangumi">追番管理</a>
+      <a href="#/comments">评论管理</a>
+      <a href="#/stats">流量统计</a>
+      <div class="group">系统</div>
+      <a href="#/build">构建发布</a>
+      <a href="#/settings">设置</a>
+    </nav>
+    <div class="foot">本机管理 · Hexo</div>
+  </aside>
+  <main id="main"></main>
+</div>
+<div id="toast"></div>
+<div id="login-mask"><div class="box">
+  <h3>🔐 管理端登录</h3>
+  <div class="errmsg" id="login-err"></div>
+  <input type="password" id="login-pw" placeholder="访问密码">
+  <button onclick="doLogin()">进入</button>
+</div></div>
+<script src="/vendor/marked.min.js"></script>
+<script src="/app.js?v=journal1"></script>
+</body>
+</html>

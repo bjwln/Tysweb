@@ -1,4 +1,6 @@
 - var globalPageType = getPageType(page, is_home)
+- const isJournal = globalPageType === 'home' || ['research', 'bangumi'].includes(page.type)
+- if (globalPageType === 'home') page.aside = false
 - var htmlClassHideAside = theme.aside.enable && theme.aside.hide ? 'hide-aside' : ''
 - page.aside = globalPageType === 'archive' ? theme.aside.display.archive: globalPageType === 'category' ? theme.aside.display.category : globalPageType === 'tag' ? theme.aside.display.tag : page.aside
 - var hideAside = !theme.aside.enable || page.aside === false ? 'hide-aside' : ''
@@ -9,7 +11,9 @@ doctype html
 html(lang=config.language data-theme=theme.display_mode class=htmlClassHideAside)
   head
     include ./head.pug
-  body
+    if isJournal
+      link(rel='stylesheet' href=url_for('/css/journal.css'))
+  body(class=isJournal ? 'journal' : '')
     !=partial('includes/loading/index', {}, {cache: true})
 
     if theme.background

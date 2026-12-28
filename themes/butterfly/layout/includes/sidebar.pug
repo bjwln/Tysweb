@@ -5,7 +5,7 @@ if theme.menu
       .avatar-img.text-center
         img(src=url_for(theme.avatar.img) onerror=`this.onerror=null;this.src='${url_for(theme.error_img.flink)}'` alt="avatar")
       .site-data.text-center
-        a(href=`${url_for(config.archive_dir)}/`)
+        a(href=url_for('/hot/'))
           .headline= _p('aside.articles')
           .length-num= site.posts.length
         a(href=`${url_for(config.tag_dir)}/`)

@@ -24,6 +24,7 @@
   var OZ = 31.1035;
   var UP = 'up', DOWN = 'down';
 
+  var compact = false;
   var state = { daily: null, weather: null, aiTried: false, aiPending: false, dailyFail: false, wxFail: false };
 
   /* ---------- 小工具 ---------- */
@@ -141,7 +142,7 @@
 
   function newsItem(n) {
     var meta = [n.source, n.time].filter(Boolean).join(' · ');
-    return '<a class="mb-n" href="' + esc(n.link) + '" target="_blank" rel="noopener nofollow">'
+    return '<a class="mb-n" title="' + esc(n.title) + '" href="' + esc(n.link) + '" target="_blank" rel="noopener nofollow">'
       + '<span class="mb-n-t">' + esc(n.title) + '</span>'
       + (meta ? '<span class="mb-n-m">' + esc(meta) + '</span>' : '')
       + '</a>';
@@ -153,6 +154,10 @@
     if (!cn || !wd) return;
     var cnList = (d && d.news && d.news.cn) || [];
     var wdList = (d && d.news && d.news.world) || [];
+    if (compact) {
+      cnList = cnList.slice(0, 3);
+      wdList = wdList.slice(0, 3);
+    }
     cn.innerHTML = cnList.length
       ? cnList.map(newsItem).join('')
       : errHtml('国内新闻暂时不可用');
@@ -173,8 +178,9 @@
   }
 
   function renderDaily() {
-    renderMarket();
     renderNews();
+    if (compact) return;
+    renderMarket();
     renderQuote();
     renderAdvice();
     renderMini();
@@ -666,6 +672,7 @@
       setTimeout(function () { btn.classList.remove('spinning'); }, 1200);
     }
     try { sessionStorage.removeItem(SS_DAILY); } catch (e) { /* ignore */ }
+    if (compact) return loadDaily(true);
     try { sessionStorage.removeItem(SS_GH); } catch (e) { /* ignore */ }
     state.aiTried = false;
     loadDaily(true);
@@ -676,9 +683,11 @@
   /* ---------- 入口 ---------- */
   function init() {
     if (!$('moyu-brief')) return;
+    compact = $('moyu-brief').classList.contains('j-daily');
     renderDate();
     var btn = $('mb-refresh');
     if (btn) btn.addEventListener('click', refreshAll);
+    if (compact) return loadDaily(false);
     var toggle = $('mb-toggle');
     if (toggle) toggle.addEventListener('click', function () {
       var el = $('moyu-brief');

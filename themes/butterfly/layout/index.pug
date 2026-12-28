@@ -1,5 +1,73 @@
 extends includes/layout.pug
 
 block content
-  include ./includes/mixins/indexPostUI.pug
-  +indexPostUI
+  #recent-posts.journal-home
+    if page.current === 1
+      section#moyu-brief.j-daily(aria-labelledby="daily-title")
+        header
+          h1#daily-title 每日资讯
+          span#mb-date
+          button#mb-refresh(type="button" aria-label="刷新每日资讯" title="刷新每日资讯")
+            svg(width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true")
+              path(d="M20 10a8 8 0 1 0-1.6 7M20 4v6h-6")
+          a(href=url_for('/moyu/#moyu-brief')) 完整资讯 →
+        .j-daily-grid
+          each label, key in { 'news-cn': '国内要闻', 'news-world': '国际视野' }
+            section
+              h2= label
+              div(id='mb-'+key aria-live="polite") 正在加载…
+      script(src=url_for('/js/moyu-brief.js?v=journal3') defer)
+    .j-columns
+      section.j-list
+        .j-heading
+          h2= page.current === 1 ? '最近文章' : '往期文章'
+          a(href=url_for('/categories/')) 浏览分类 →
+        each post in page.posts.data
+          - const category = post.categories && post.categories.first()
+          article.j-entry
+            div
+              if post.sticky || post.top || category
+                .j-meta
+                  if post.sticky || post.top
+                    span 置顶
+                  if category
+                    a(href=url_for(category.path))= category.name
+              h3
+                a(href=url_for(post.link || post.path))= post.title || _p('no_title')
+              .j-meta
+                time(datetime=date_xml(post.date))= date(post.date,'YYYY.MM.DD')
+                if !post.link
+                  span(data-pv-path=url_for(post.path))
+            if post.cover && post.cover_type === 'img'
+              .j-thumb(class=post.cover_fit === 'cover' ? null : 'fit')
+                img(src=url_for(post.cover) alt="" loading="lazy" onerror="this.parentElement.hidden=true")
+        include ./includes/pagination.pug
+      aside.j-side
+        section.j-profile
+          .j-person
+            img(src=url_for(theme.avatar.img) alt="")
+            div
+              strong= config.author
+              p= config.description
+          .j-contacts
+            each contact in (theme.aside.card_author.contacts || [])
+              - const [service, account] = contact.label.split(' · ')
+              a(href=contact.link)
+                span= service
+                if account
+                  strong= account
+        section
+          .j-heading
+            h2 文章分类
+            a(href=url_for('/tags/')) 所有标签 →
+          each cat in site.categories.toArray()
+            a.j-cat(href=url_for(cat.path))
+              span= cat.name
+              span= cat.length
+    .j-counts
+      a(href=url_for('/hot/'))= site.posts.length + ' 篇文章'
+      a(href=url_for('/tags/'))= site.tags.length + ' 个标签'
+      if theme.aside.card_webinfo.runtime_date
+        span
+          | 已运行
+          span#runtimeshow(data-publishDate=date_xml(theme.aside.card_webinfo.runtime_date))

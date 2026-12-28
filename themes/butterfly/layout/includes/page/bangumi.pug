@@ -1,31 +1,24 @@
-!=partial('includes/page/starlite-hero', { icon: 'tv', sub: 'BANGUMI · WATCHLIST', motto: '把这些世界，一集一集收进心里。' })
-
-#article-container.container
-  .bangumi
-    //- 动态数据容器(API 渲染)
-    #bangumi-grid.bangumi-grid(hidden)
-    //- 首访加载指示
-    #bangumi-loading.bangumi-loading
-      i.fas.fa-spinner.fa-spin
-      |  加载中...
-    //- 静态兜底(bangumi.yml 渲染,仅在 API 失败或无 JS 时显示)
-    #bangumi-fallback(hidden)
-      .bangumi-grid
-        each item in site.data.bangumi.items
-          - const episodeText = item.episode === '看完' ? '看完' : `看完第 ${item.episode} 集`
-          a.bangumi-card(href=item.link target="_blank" rel="noopener noreferrer" title=item.title)
-            .bangumi-cover
-              img(src=item.image alt=item.title + '封面' loading='lazy' decoding='async')
-              if item.episode
-                span.bangumi-episode= episodeText
-            .bangumi-info
-              .bangumi-title= item.title
-              .bangumi-author= item.author
-              if item.intro
-                .bangumi-intro= item.intro
+.j-intro
+  span.j-eyebrow 追番　/　WATCHLIST
+  h1 我的片单
+  p 把这些世界，一集一集收进心里。
+.j-shelf
+  #bangumi-tabs.j-tabs(aria-label="按分类筛选")
+  #bangumi-grid(hidden)
+  #bangumi-loading(role="status") 正在读取观看进度…
+  #bangumi-fallback(hidden)
+    h2 本地收藏
+    .j-shows
+      each item in site.data.bangumi.items
+        a.j-show(href=item.link target="_blank" rel="noopener noreferrer")
+          if item.image
+            img(src=item.image alt="" loading="lazy" referrerpolicy="no-referrer")
+          div
+            h3= item.title
+            if item.episode
+              p= item.episode === '看完' ? '看完' : '看到第 ' + item.episode + ' 集'
   noscript
-    style
-      | #bangumi-fallback { display: block !important; }
-      | #bangumi-loading { display: none !important; }
-
-  script(src=(url_for('/js/bangumi.js') + '?v=20261205a') defer)
+    style.
+      #bangumi-fallback { display: block !important; }
+      #bangumi-loading { display: none; }
+  script(src=url_for('/js/bangumi.js?v=journal1') defer)

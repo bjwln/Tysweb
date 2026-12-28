@@ -22,8 +22,6 @@
     const state = chartStates.get(target)
     if (state) renderChart(state)
 
-    // 让时间线脚本对刚显示出来的大框重新居中
-    window.dispatchEvent(new Event('resize'))
     return true
   }
 
@@ -36,6 +34,15 @@
       next.focus()
       activate(next.dataset.plan, true)
       event.preventDefault()
+    })
+  })
+
+  sections.forEach(section => {
+    const order = section.querySelector('.j-order')
+    const list = section.querySelector('.j-timeline')
+    order.addEventListener('click', () => {
+      list.append(...[...list.children].reverse())
+      order.textContent = order.textContent === '最新在前 ↓' ? '最早在前 ↑' : '最新在前 ↓'
     })
   })
 
@@ -201,7 +208,7 @@
           ? '还没有记录，读完第一篇后曲线会从这里开始生长'
           : '暂无数据'
       } else {
-        nextSvg = buildSvg(state, points, W)
+        nextSvg = buildCumulativeSvg(state, points, W)
         if (!nextSvg) return // 构建失败时保留旧图
       }
 
@@ -231,7 +238,7 @@
   function buildCumulativeSvg(state, points, W) {
     const data = state.data
     const accent = accentFor(state)
-    const H = W < 520 ? 280 : W < 900 ? 340 : 400
+    const H = 190
     const M = { t: 26, r: 20, b: 36, l: 40 }
     const dates = points.map(point => parseDate(point.date).getTime())
     const first = dates[0]
@@ -338,144 +345,13 @@
       holder.appendChild(core)
 
       // 点旁的文章题目:截断+避让+边缘对齐(与轨道曲线共用实现)
-      addPointLabel(labelsG, labelBoxes, allDots, { text: point.title, cx, cy, W, H, M })
+      if (W >= 520) addPointLabel(labelsG, labelBoxes, allDots, { text: point.title, cx, cy, W, H, M })
 
       holder.addEventListener('mouseenter', () => { core.style.transform = 'scale(1.45)'; showTip(state, point, cx, cy, W) })
       holder.addEventListener('mouseleave', () => { core.style.transform = ''; hideTip(state) })
       holder.addEventListener('focus', () => showTip(state, point, cx, cy, W))
       holder.addEventListener('blur', () => hideTip(state))
       svg.appendChild(holder)
-    })
-    svg.appendChild(labelsG)
-
-    return svg
-  }
-
-  // 分发:不限量计划 → 进度轴轨道视图;限量计划 → 累计篇数曲线
-  function buildSvg(state, points, W) {
-    return state.data.unlimited
-      ? buildTrackSvg(state, points, W)
-      : buildCumulativeSvg(state, points, W)
-  }
-
-  function buildTrackSvg(state, points, W) {
-    const data = state.data
-    const accent = accentFor(state)
-    const H = W < 520 ? 280 : W < 900 ? 340 : 400
-
-    // 纵轴 = 进度轴(轨道):每个轨道一条泳道,文章按所属轨道落点,按时间连线成阅读轨迹
-    const tracks = (data.tracks || []).filter(t => t && t.key)
-    const laneLabels = tracks.map(t => t.axis_label || t.key || '')
-    const laneCount = Math.max(tracks.length, 1)
-
-    const dated = points
-      .map(point => ({ point, t: parseDate(point.date) }))
-      .filter(p => p.t)
-      .sort((a, b) => a.t - b.t)
-    if (!dated.length) return null
-
-    const laneIndexFor = point => tracks.findIndex(t => t.key === point.track)
-    const plotted = dated.filter(p => laneIndexFor(p.point) >= 0)
-    if (!plotted.length) return null
-
-    const first = plotted[0].t.getTime()
-    const last = plotted[plotted.length - 1].t.getTime()
-    const span = last - first
-    const pad = span > 0 ? Math.max(span * 0.05, DAY * 3) : DAY * 12
-    const xMin = first - pad
-    const xMax = last + pad
-
-    const M = { t: 26, r: 20, b: 36, l: 40 }
-    // 左侧留白按最长的轨道名扩展
-    const maxLabelLen = laneLabels.reduce((n, l) => Math.max(n, String(l).length), 0)
-    M.l = Math.max(M.l, maxLabelLen * 12 + 20)
-
-    const iw = W - M.l - M.r
-    const ih = H - M.t - M.b
-    const X = t => M.l + ((t - xMin) / (xMax - xMin)) * iw
-    const laneY = i => M.t + (ih * (i + 0.5)) / laneCount
-    const laneYFor = point => laneY(laneIndexFor(point))
-
-    const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: 'img', style: 'display:block;max-width:100%' })
-
-    // 轨道泳道线 + 轨道名(纵轴标签)
-    laneLabels.forEach((label, i) => {
-      const y = laneY(i)
-      svg.appendChild(svgEl('line', {
-        x1: M.l, x2: W - M.r, y1: y.toFixed(1), y2: y.toFixed(1),
-        stroke: '#808080', 'stroke-opacity': '.18', 'stroke-width': '1'
-      }))
-      const text = svgEl('text', {
-        x: M.l - 8, y: (y + 4).toFixed(1), 'text-anchor': 'end',
-        style: 'fill:var(--card-meta,#888);font-size:11px'
-      })
-      text.textContent = label
-      svg.appendChild(text)
-    })
-
-    // 横轴刻度:优先按月份,跨度不足一个月时按位置取 3 个日期
-    const crossYear = xMax - xMin > 360 * DAY
-    let ticks = []
-    const cursor = new Date(xMin)
-    cursor.setDate(1)
-    if (cursor.getTime() < xMin) cursor.setMonth(cursor.getMonth() + 1)
-    for (let t = cursor.getTime(); t <= xMax; t = cursor.getTime()) {
-      const d = new Date(t)
-      const label = (crossYear || d.getMonth() === 0) ? `${d.getFullYear()}年${d.getMonth() + 1}月` : `${d.getMonth() + 1}月`
-      ticks.push({ t, label })
-      cursor.setMonth(cursor.getMonth() + 1)
-    }
-    if (!ticks.length) {
-      ticks = [0.25, 0.5, 0.75].map(f => {
-        const d = new Date(xMin + (xMax - xMin) * f)
-        return { t: d.getTime(), label: `${d.getMonth() + 1}月${d.getDate()}日` }
-      })
-    }
-    const tickEvery = Math.ceil(ticks.length / 6)
-    ticks.forEach((tick, index) => {
-      if (index % tickEvery) return
-      const x = X(tick.t)
-      svg.appendChild(svgEl('line', { x1: x.toFixed(1), x2: x.toFixed(1), y1: H - M.b, y2: H - M.b + 4, stroke: '#808080', 'stroke-opacity': '.16', 'stroke-width': '1' }))
-      const label = svgEl('text', {
-        x: x.toFixed(1), y: H - M.b + 17, 'text-anchor': 'middle',
-        style: 'fill:var(--card-meta,#888);font-size:11px;font-variant-numeric:tabular-nums'
-      })
-      label.textContent = tick.label
-      svg.appendChild(label)
-    })
-
-    // 阅读轨迹:按时间顺序连接各篇(展示在轨道间的切换过程)
-    if (plotted.length > 1) {
-      const coords = plotted.map(p => `${X(p.t.getTime()).toFixed(1)},${laneYFor(p.point).toFixed(1)}`)
-      svg.appendChild(svgEl('path', { d: `M ${coords.join(' L ')}`, fill: 'none', stroke: accent, 'stroke-width': '2.5', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }))
-    }
-
-    // 数据点(有链接的文章包一层 <a>);点旁常驻文章题目,与限量曲线一致
-    const labelBoxes = []
-    const labelsG = svgEl('g') // 标签统一画在最上层,避免被折线/圆点盖住
-    const allDots = plotted.map(p => [X(p.t.getTime()), laneYFor(p.point)])
-    plotted.forEach((p, i) => {
-      const point = p.point
-      const cx = X(p.t.getTime())
-      const cy = laneYFor(point)
-      const holder = svgEl(point.href ? 'a' : 'g', { class: 'rlc-dot', tabindex: '0', style: 'cursor:pointer' })
-      if (point.href) holder.setAttribute('href', point.href)
-
-      const hit = svgEl('circle', { cx: cx.toFixed(1), cy: cy.toFixed(1), r: 14, fill: 'transparent' })
-      const core = svgEl('circle', {
-        cx: cx.toFixed(1), cy: cy.toFixed(1), r: 4.5,
-        style: `fill:var(--card-bg,#fff);stroke:${accent};stroke-width:2.5;transition:transform .18s ease;transform-box:fill-box;transform-origin:center`
-      })
-      holder.appendChild(hit)
-      holder.appendChild(core)
-      holder.addEventListener('mouseenter', () => { core.style.transform = 'scale(1.45)'; showTip(state, point, cx, cy, W) })
-      holder.addEventListener('mouseleave', () => { core.style.transform = ''; hideTip(state) })
-      holder.addEventListener('focus', () => showTip(state, point, cx, cy, W))
-      holder.addEventListener('blur', () => hideTip(state))
-      svg.appendChild(holder)
-
-      // 点旁的文章题目:截断+避让+边缘对齐(与限量曲线共用实现)
-      addPointLabel(labelsG, labelBoxes, allDots, { text: point.title, cx, cy, W, H, M })
     })
     svg.appendChild(labelsG)
 
@@ -484,35 +360,16 @@
 
   sections.forEach(section => {
     const state = buildLineChart(section)
-    if (state) chartStates.set(section, state)
+    if (state) {
+      chartStates.set(section, state)
+      section.querySelector('.j-curve').addEventListener('toggle', () => renderChart(state))
+    }
   })
 
   // 初始激活:支持 /research/#mciaa 直接打开对应任务大框
   const hash = decodeURIComponent((location.hash || '').slice(1))
   const initialKey = sections.some(section => section.dataset.planSection === hash) ? hash : sections[0].dataset.planSection
   activate(initialKey, false)
-
-  // ==================== 卡片墙浏览量填充(与 page-counter 共用 /api/all) ====================
-  const fillCardPv = () => {
-    const els = [...document.querySelectorAll('.research-card-pv[data-pv-path]')]
-    if (!els.length) return
-    fetch('/api/all')
-      .then(res => (res.ok ? res.json() : null))
-      .then(data => {
-        if (!data || !Array.isArray(data.data)) return
-        const map = {}
-        data.data.forEach(row => {
-          if (row && row.path) map[row.path] = row.pv
-        })
-        els.forEach(el => {
-          const pv = map[el.getAttribute('data-pv-path')]
-          const text = el.querySelector('.research-card-pv-text')
-          if (text && typeof pv === 'number') text.textContent = String(pv).replace(/\B(?=(\d{3})+(?!\d))/g, ',') + ' 次浏览'
-        })
-      })
-      .catch(() => {})
-  }
-  fillCardPv()
 
   // 容器尺寸变化 / 字体就绪 / 亮暗主题切换时,重画当前可见曲线
   const rerenderActive = () => {
