@@ -76,7 +76,7 @@ body.journal {
   font-size: 14px;
   color: var(--sub);
 }
-.j-daily header { display: flex; align-items: center; gap: 14px; border-bottom: 1px solid var(--rule); padding-bottom: 12px; }
+.j-daily header { display: flex; align-items: center; gap: 14px; white-space: nowrap; border-bottom: 1px solid var(--rule); padding-bottom: 12px; }
 .journal #content-inner .j-daily h1 { margin: 0; font-family: inherit; font-size: 22px; font-weight: 700; color: var(--ink); }
 .j-daily #mb-date { font-variant-numeric: tabular-nums; }
 .j-daily #mb-refresh { margin-left: auto; width: 36px; height: 36px; display: grid; place-items: center; }
@@ -274,6 +274,9 @@ body.journal {
   .j-progress { font-size: 13px; flex-wrap: wrap; gap: 5px; }
   .j-show-foot { gap: 8px 20px; }
   .j-show-foot :is(a,summary) { padding: 8px 0; }
+}
+@media (max-width: 460px) {
+  .j-daily #mb-date span { display: none; }
 }
 @media (max-width: 430px) {
   .j-day-nav { gap: 3px; font-size: 14px; }

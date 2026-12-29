@@ -95,9 +95,11 @@
       });
       if (!paragraph.childNodes.length) throw new Error('empty brief');
       host.replaceChildren(paragraph);
-      $('mb-date').textContent = new Date(data.updatedAt).toLocaleString('zh-CN', {
-        timeZone: 'Asia/Shanghai', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false
-      }) + ' 更新';
+      var date = new Date(data.updatedAt), day = document.createElement('span');
+      day.textContent = date.toLocaleDateString('zh-CN', { timeZone: 'Asia/Shanghai', month: 'short', day: 'numeric' }) + ' ';
+      $('mb-date').replaceChildren(day, date.toLocaleTimeString('zh-CN', {
+        timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit', hour12: false
+      }) + ' 更新');
     }).catch(function () {
       if (!host.querySelector('a')) host.textContent = '暂时无法获取要闻，请稍后刷新或查看完整资讯。';
     }).finally(function () {
