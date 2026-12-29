@@ -677,7 +677,7 @@ function renderRaRow(plan, pi, ti) {
   </details>`;
 }
 function raTrackOptions(plan, cur) {
-  return '<option value="">轴?</option>' + (plan.tracks || []).map(tr =>
+  return '<option value="">请选择方向</option>' + (plan.tracks || []).map(tr =>
     `<option value="${esc(tr.key)}" ${cur === tr.key ? 'selected' : ''}>${esc(tr.axis_label || tr.key)}</option>`).join('');
 }
 // 行内编辑时间线元信息(仅改内存,点「保存修改」才写入)
@@ -776,8 +776,7 @@ async function vDataResearch() {
     </div></div>
     <div id="plans-box"></div>
     <div class="toolbar"><button onclick="addPlan()">＋ 新增计划</button>
-      <button onclick="saveResearch()">💾 保存 research.yml</button>
-      <span class="muted">timeline 的 link 用于跳转文章,必须与文章标题完全一致(可用下拉补全)</span></div>
+      <button onclick="saveResearch()">💾 保存 research.yml</button></div>
     <div id="data-warn"></div>
     <datalist id="dl-titles">${DF.titles.map(t => `<option value="${esc(t)}">`).join('')}</datalist>`;
   renderPlans();
@@ -792,46 +791,49 @@ function renderPlans() {
   if (!el) return; // 文章管理视图没有原始编辑容器(addTimeline 等共用函数会触发本次渲染)
   $('#plans-box').innerHTML = DF.parsed.plans.map((plan, pi) => `
     <div class="plan-card">
-      <div class="row">
+      <div class="plan-head">
         <strong>计划 ${pi + 1}</strong>
-        <input value="${esc(plan.key || '')}" placeholder="key" style="width:100px" oninput="DF.parsed.plans[${pi}].key=this.value">
-        <input value="${esc(plan.title || '')}" placeholder="标题" style="width:120px" oninput="DF.parsed.plans[${pi}].title=this.value">
-        <input value="${esc(plan.goal || '')}" placeholder="目标" style="width:200px" oninput="DF.parsed.plans[${pi}].goal=this.value">
-        <span class="muted" title="进度按有日期、已关联的非规划科研文章统计">目标数量</span>
-        <input type="number" value="${plan.total ?? 0}" style="width:70px" title="总量" ${plan.unlimited ? 'disabled' : ''} oninput="DF.parsed.plans[${pi}].total=Number(this.value)">
-        <input value="${esc(plan.unit || '')}" placeholder="单位" style="width:60px" oninput="DF.parsed.plans[${pi}].unit=this.value">
-        <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;white-space:nowrap" title="不限总量，按有日期、已关联的非规划科研文章计数">
-          <input type="checkbox" ${plan.unlimited ? 'checked' : ''} onchange="DF.parsed.plans[${pi}].unlimited=this.checked;renderPlans()">不限量</label>
-        <input value="${esc(plan.plan_link || '')}" placeholder="规划文章或链接" style="width:150px" oninput="DF.parsed.plans[${pi}].plan_link=this.value">
         <button class="small danger" onclick="delPlan(${pi})">删除计划</button></div>
+      <div class="fm-grid plan-fields">
+        <label>计划标识<input value="${esc(plan.key || '')}" oninput="DF.parsed.plans[${pi}].key=this.value"></label>
+        <label>计划名称<input value="${esc(plan.title || '')}" oninput="DF.parsed.plans[${pi}].title=this.value"></label>
+        <label>计划目标<input value="${esc(plan.goal || '')}" oninput="DF.parsed.plans[${pi}].goal=this.value"></label>
+        <label>目标数量<input type="number" value="${esc(plan.total ?? 0)}" ${plan.unlimited ? 'disabled' : ''} oninput="DF.parsed.plans[${pi}].total=Number(this.value)"></label>
+        <label>单位<input value="${esc(plan.unit || '')}" oninput="DF.parsed.plans[${pi}].unit=this.value"></label>
+        <label class="checkline"><input type="checkbox" ${plan.unlimited ? 'checked' : ''} onchange="DF.parsed.plans[${pi}].unlimited=this.checked;renderPlans()">不限量</label>
+        <label>规划文章或链接<input value="${esc(plan.plan_link || '')}" oninput="DF.parsed.plans[${pi}].plan_link=this.value"></label>
+      </div>
       <div class="mini-label">“已整理”只统计有日期、已关联科研文章且不处于规划中的记录。</div>
-      <span class="mini-label">研究方向</span>
+      <label class="mini-label" for="new-track-${pi}">研究方向（标识:名称）</label>
       <div class="tracks-row" id="tracks-${pi}">
         ${(plan.tracks || []).map((t, ti) => `<span class="chip">${esc(t.key)}:${esc(t.axis_label)}
           <button onclick="delTrack(${pi},${ti})">✕</button></span>`).join('')}
-        <input id="new-track-${pi}" placeholder="key:label" style="width:130px">
-        <button class="small ghost" onclick="addTrack(${pi})">＋轴</button></div>
-      <span class="mini-label">时间线</span>
+        <input id="new-track-${pi}" placeholder="如 survey:综述">
+        <button class="small ghost" onclick="addTrack(${pi})">＋ 添加方向</button></div>
+      <div class="plan-head"><strong>时间线</strong></div>
+      <p class="timeline-hint">从下拉列表选择要跳转的科研文章。科研页优先显示「前台展示标题」，留空时使用文章原题，未关联文章时使用「研究主题」。</p>
       ${renderTimeline(plan, pi)}
-      <div class="row mt8"><button class="small ghost" onclick="addTimeline(${pi})">＋ 新增时间线</button></div>
+      <div class="mt8"><button class="small ghost" onclick="addTimeline(${pi})">＋ 新增时间线</button></div>
     </div>`).join('');
 }
 function renderTimeline(plan, pi) {
-  return (plan.timeline || []).map((t, ti) => {
-    const tracks = (plan.tracks || []).map(tr => `<option value="${esc(tr.key)}" ${t.track === tr.key ? 'selected' : ''}>${esc(tr.axis_label || tr.key)}</option>`).join('');
-    return `<div class="tl-row">
-      <input type="date" value="${esc(t.date || '')}" title="日期" onchange="DF.parsed.plans[${pi}].timeline[${ti}].date=this.value">
-      <input value="${esc(t.title || '')}" placeholder="标题" oninput="DF.parsed.plans[${pi}].timeline[${ti}].title=this.value">
-      <select onchange="DF.parsed.plans[${pi}].timeline[${ti}].track=this.value"><option value="">轴?</option>${tracks}</select>
-      <textarea placeholder="摘要" oninput="DF.parsed.plans[${pi}].timeline[${ti}].summary=this.value">${esc(t.summary || '')}</textarea>
-      <input list="dl-titles" value="${esc(t.link || '')}" placeholder="link = 文章标题" oninput="DF.parsed.plans[${pi}].timeline[${ti}].link=this.value">
-      <input value="${esc(t.label || '')}" placeholder="短标题" oninput="DF.parsed.plans[${pi}].timeline[${ti}].label=this.value">
-      <input type="number" value="${t.order ?? ti}" title="排序" style="width:56px" oninput="DF.parsed.plans[${pi}].timeline[${ti}].order=Number(this.value)">
-      <div class="flex" style="gap:2px">
-        <button class="small ghost" onclick="moveTimeline(${pi},${ti},-1)">↑</button>
-        <button class="small ghost" onclick="moveTimeline(${pi},${ti},1)">↓</button>
-        <button class="small danger" onclick="delTimeline(${pi},${ti})">✕</button></div></div>`;
-  }).join('') || '<div class="muted mb8" style="font-size:12px">(暂无条目)</div>';
+  return (plan.timeline || []).map((t, ti) => `
+    <div class="fm-grid tl-row">
+      <div class="tl-meta">
+        <label>记录日期<input type="date" value="${esc(t.date || '')}" onchange="DF.parsed.plans[${pi}].timeline[${ti}].date=this.value"></label>
+        <label>研究主题（备用标题）<input value="${esc(t.title || '')}" placeholder="例如 RAG 构建" oninput="DF.parsed.plans[${pi}].timeline[${ti}].title=this.value"></label>
+        <label>研究方向<select onchange="DF.parsed.plans[${pi}].timeline[${ti}].track=this.value">${raTrackOptions(plan, t.track)}</select></label>
+        <label>同日排序<input type="number" value="${esc(t.order ?? ti)}" oninput="DF.parsed.plans[${pi}].timeline[${ti}].order=Number(this.value)"></label>
+        <div class="flex">
+          <button class="small ghost" aria-label="上移记录" title="上移记录" onclick="moveTimeline(${pi},${ti},-1)">↑</button>
+          <button class="small ghost" aria-label="下移记录" title="下移记录" onclick="moveTimeline(${pi},${ti},1)">↓</button>
+          <button class="small danger" title="仅移除时间线记录，保留文章" onclick="delTimeline(${pi},${ti})">移除</button>
+        </div>
+      </div>
+      <label>文章摘要（显示在标题下方）<textarea placeholder="留空时使用文章简介" oninput="DF.parsed.plans[${pi}].timeline[${ti}].summary=this.value">${esc(t.summary || '')}</textarea></label>
+      <label>关联文章（完整标题）<input list="dl-titles" value="${esc(t.link || '')}" placeholder="输入或选择科研文章标题" oninput="DF.parsed.plans[${pi}].timeline[${ti}].link=this.value"></label>
+      <label>前台展示标题（选填）<input value="${esc(t.label || '')}" placeholder="留空时优先使用文章原题" oninput="DF.parsed.plans[${pi}].timeline[${ti}].label=this.value"></label>
+    </div>`).join('') || '<div class="muted mb8" style="font-size:12px">(暂无条目)</div>';
 }
 function addPlan() {
   DF.parsed.plans.push({ key: 'new-plan', title: '新计划', goal: '', completed: 0, total: 0, unit: '篇', plan_link: '', tracks: [{ key: 'main', axis_label: '主线' }], timeline: [] });

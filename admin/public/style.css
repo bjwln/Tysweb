@@ -137,17 +137,25 @@ summary { cursor:pointer; }
 
 /* 数据文件编辑 */
 .plan-card { background: var(--bg3); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; margin-bottom: 14px; }
-.plan-card .row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.plan-head { display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; }
+.plan-fields { grid-template-columns: 1fr 1.5fr 2fr 80px 60px auto 1.5fr; align-items:end; }
+.plan-fields .checkline { min-height:30px; }
 .plan-card input, .plan-card select, .plan-card textarea { font-size: 13px; padding: 5px 8px; }
-.plan-card .tl-row { display: grid; grid-template-columns: 110px 130px 90px 1fr 200px 90px 60px auto; gap: 6px; align-items: start; margin-bottom: 6px; background: var(--bg2); padding: 8px; border-radius: 6px; }
-.tl-row textarea { min-height: 54px; }
-.tl-row > :is(input,textarea,select), .fm-grid label { min-width:0; }
-@media (max-width:1300px) {
-  .plan-card .tl-row { grid-template-columns:repeat(4,minmax(0,1fr)); }
+.fm-grid label { min-width:0; }
+.timeline-hint { font-size:12px; color:var(--muted); line-height:1.6; margin-bottom:10px; }
+.tl-row { grid-template-columns:1.25fr 1fr 1fr; background:var(--bg2); padding:12px; border-radius:8px; }
+.tl-meta { grid-column:1/-1; display:grid; grid-template-columns:148px 1fr minmax(120px,.55fr) 80px auto; align-items:end; gap:10px 14px; }
+.tl-meta .flex { min-height:30px; }
+@media (max-width:1120px) {
+  .plan-fields { grid-template-columns:repeat(4,minmax(0,1fr)); }
+  .tl-row { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .tl-row > label:has(textarea), .tl-meta .flex { grid-column:1/-1; }
+  .tl-meta { display:contents; }
+  .tl-meta .flex { order:1; justify-content:flex-end; }
 }
-.mini-label { font-size: 11px; color: var(--muted); margin: 10px 0 6px; display: block; }
-.tracks-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
-.tracks-row input { width: 120px; }
+.mini-label { font-size: 12px; color: var(--muted); margin: 10px 0 6px; display: block; }
+.tracks-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-bottom: 16px; }
+.tracks-row input { width: 150px; }
 .chip { background: var(--bg3); border: 1px solid var(--border); padding: 3px 10px; border-radius: 20px; font-size: 12px; display: inline-flex; align-items: center; gap: 6px; }
 .chip button { padding: 0 4px; background: transparent; color: var(--muted); }
 
@@ -311,9 +319,8 @@ summary { cursor:pointer; }
   .ra-item > summary { grid-template-columns:minmax(0,1fr) auto; }
   .ra-item > summary strong { grid-row:1; grid-column:1/-1; }
   .ra-item > summary .chip { grid-area:2/2/4/3; }
-  .ra-row,.plan-card .tl-row { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .ra-row,.plan-fields { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .fm-grid label.wide { grid-column:1/-1; }
-  .tl-row > .flex { flex-wrap:wrap; }
   .ra-save .muted:last-child { display:none; }
   .two-col { grid-template-columns:minmax(0,1fr); }
 }
@@ -325,7 +332,6 @@ summary { cursor:pointer; }
   #main .writing { padding:10px; }
   .writing .toolbar .muted { display:none; }
   .desk-line { font-size:13px; }
-  .tl-row :is(textarea,input[list]), .tl-row .flex { grid-column:1/-1; }
-  .tl-row input[type=date] { grid-column:1/-1; }
+  .tl-row > label, .tl-meta label:has(input[type=date]), .tl-meta label:has(input[placeholder]) { grid-column:1/-1; }
   .cards { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
