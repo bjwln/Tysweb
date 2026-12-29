@@ -12,7 +12,8 @@ html(lang=config.language data-theme=theme.display_mode class=htmlClassHideAside
   head
     include ./head.pug
     if isJournal
-      link(rel='stylesheet' href=url_for('/css/journal.css' + (page.type === 'research' ? '?v=chart2' : '')))
+      - const journalVersion = globalPageType === 'home' ? '?v=brief1' : page.type === 'research' ? '?v=chart2' : ''
+      link(rel='stylesheet' href=url_for('/css/journal.css' + journalVersion))
   body(class=isJournal ? 'journal' : '')
     !=partial('includes/loading/index', {}, {cache: true})
 

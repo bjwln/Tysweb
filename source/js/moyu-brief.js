@@ -24,7 +24,6 @@
   var OZ = 31.1035;
   var UP = 'up', DOWN = 'down';
 
-  var compact = false;
   var state = { daily: null, weather: null, aiTried: false, aiPending: false, dailyFail: false, wxFail: false };
 
   /* ---------- 小工具 ---------- */
@@ -74,6 +73,37 @@
     var d = new Date();
     var week = ['日', '一', '二', '三', '四', '五', '六'][d.getDay()];
     el.textContent = (d.getMonth() + 1) + '月' + d.getDate() + '日 · 星期' + week;
+  }
+
+  /* ---------- 首页要闻 ---------- */
+  function loadBrief(force) {
+    var host = $('mb-brief'), btn = $('mb-refresh');
+    btn.disabled = true;
+    host.setAttribute('aria-busy', 'true');
+    return fetchJSON(API_DAILY + '/brief' + (force ? '?t=' + Date.now() : ''), 18000).then(function (data) {
+      var paragraph = document.createDocumentFragment();
+      data.stories.forEach(function (story) {
+        var index = story.text.indexOf(story.keyword);
+        if (!story.keyword || index < 0 || !/^https?:\/\//i.test(story.link)) return;
+        var a = document.createElement('a');
+        a.href = story.link;
+        a.textContent = story.keyword;
+        a.title = story.title;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        paragraph.append(story.text.slice(0, index), a, story.text.slice(index + story.keyword.length));
+      });
+      if (!paragraph.childNodes.length) throw new Error('empty brief');
+      host.replaceChildren(paragraph);
+      $('mb-date').textContent = new Date(data.updatedAt).toLocaleString('zh-CN', {
+        timeZone: 'Asia/Shanghai', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false
+      }) + ' 更新';
+    }).catch(function () {
+      if (!host.querySelector('a')) host.textContent = '暂时无法获取要闻，请稍后刷新或查看完整资讯。';
+    }).finally(function () {
+      host.removeAttribute('aria-busy');
+      btn.disabled = false;
+    });
   }
 
   /* ---------- /api/daily ---------- */
@@ -154,10 +184,6 @@
     if (!cn || !wd) return;
     var cnList = (d && d.news && d.news.cn) || [];
     var wdList = (d && d.news && d.news.world) || [];
-    if (compact) {
-      cnList = cnList.slice(0, 3);
-      wdList = wdList.slice(0, 3);
-    }
     cn.innerHTML = cnList.length
       ? cnList.map(newsItem).join('')
       : errHtml('国内新闻暂时不可用');
@@ -179,7 +205,6 @@
 
   function renderDaily() {
     renderNews();
-    if (compact) return;
     renderMarket();
     renderQuote();
     renderAdvice();
@@ -671,8 +696,8 @@
       btn.classList.add('spinning');
       setTimeout(function () { btn.classList.remove('spinning'); }, 1200);
     }
+    if ($('mb-brief')) return loadBrief(true);
     try { sessionStorage.removeItem(SS_DAILY); } catch (e) { /* ignore */ }
-    if (compact) return loadDaily(true);
     try { sessionStorage.removeItem(SS_GH); } catch (e) { /* ignore */ }
     state.aiTried = false;
     loadDaily(true);
@@ -683,11 +708,10 @@
   /* ---------- 入口 ---------- */
   function init() {
     if (!$('moyu-brief')) return;
-    compact = $('moyu-brief').classList.contains('j-daily');
-    renderDate();
     var btn = $('mb-refresh');
     if (btn) btn.addEventListener('click', refreshAll);
-    if (compact) return loadDaily(false);
+    if ($('mb-brief')) return loadBrief(false);
+    renderDate();
     var toggle = $('mb-toggle');
     if (toggle) toggle.addEventListener('click', function () {
       var el = $('moyu-brief');

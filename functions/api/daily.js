@@ -2,7 +2,7 @@
 // 聚合: 新闻 RSS(国内+国际)、新浪行情(金价+股指)、汇率、每日一言
 // 设计: 全部上游并发抓取、单源超时、部分失败不影响整体; 边缘缓存 10 分钟
 // 想加减数据源改下面的常量即可
-import { json, handleOptions } from '../_lib';
+import { json, handleOptions } from '../_lib.js';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 const SINA_HEADERS = { Referer: 'https://finance.sina.com.cn/', 'User-Agent': UA };
@@ -104,18 +104,22 @@ export function parseRss(xml, source, max) {
     let link = cleanText(tagText(seg, 'link'));
     if (!title || !/^https?:\/\//i.test(link)) continue;
     link = decodeEntities(link);
-    out.push({ title, link, time: fmtPubTime(tagText(seg, 'pubDate')), source });
+    const pub = tagText(seg, 'pubDate');
+    const lead = cleanText(tagText(seg, 'description')).slice(0, 220);
+    out.push({ title, link, time: fmtPubTime(pub), source, publishedAt: Date.parse(pub), lead });
   }
   return out;
 }
 
+export async function fetchFeed({ url, source }, max) {
+  const r = await fetchT(url);
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const buf = await r.arrayBuffer();
+  return parseRss(decodeBuf(buf, r.headers.get('content-type') || ''), source, max * 2);
+}
+
 async function fetchFeedGroup(feeds, max) {
-  const results = await Promise.allSettled(feeds.map(async (f) => {
-    const r = await fetchT(f.url);
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    const buf = await r.arrayBuffer();
-    return parseRss(decodeBuf(buf, r.headers.get('content-type') || ''), f.source, max * 2);
-  }));
+  const results = await Promise.allSettled(feeds.map(f => fetchFeed(f, max)));
   const items = [];
   const seen = new Set();
   for (const g of results) {
@@ -128,8 +132,8 @@ async function fetchFeedGroup(feeds, max) {
     }
   }
   // 多源合并后按时间取最新，陈年旧文自然沉底
-  items.sort((a, b) => (b.time || '').localeCompare(a.time || ''));
-  return items.slice(0, max);
+  items.sort((a, b) => (b.publishedAt || 0) - (a.publishedAt || 0));
+  return items.slice(0, max).map(({ title, link, time, source }) => ({ title, link, time, source }));
 }
 
 // ---------- 新浪行情 ----------

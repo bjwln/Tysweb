@@ -11,12 +11,8 @@ block content
             svg(width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true")
               path(d="M20 10a8 8 0 1 0-1.6 7M20 4v6h-6")
           a(href=url_for('/moyu/#moyu-brief')) 完整资讯 →
-        .j-daily-grid
-          each label, key in { 'news-cn': '国内要闻', 'news-world': '国际视野' }
-            section
-              h2= label
-              div(id='mb-'+key aria-live="polite") 正在加载…
-      script(src=url_for('/js/moyu-brief.js?v=journal3') defer)
+        p#mb-brief(aria-live="polite") 正在整理近期要闻…
+      script(src=url_for('/js/moyu-brief.js?v=brief1') defer)
     .j-columns
       section.j-list
         .j-heading

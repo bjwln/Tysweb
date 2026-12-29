@@ -78,19 +78,25 @@ body.journal {
 }
 .j-daily header { display: flex; align-items: center; gap: 14px; border-bottom: 1px solid var(--rule); padding-bottom: 12px; }
 .journal #content-inner .j-daily h1 { margin: 0; font-family: inherit; font-size: 22px; font-weight: 700; color: var(--ink); }
-.journal #content-inner .j-daily h2 { font-size: 14px; color: var(--gold); margin-bottom: 6px; }
 .j-daily #mb-date { font-variant-numeric: tabular-nums; }
 .j-daily #mb-refresh { margin-left: auto; width: 36px; height: 36px; display: grid; place-items: center; }
 .journal #content-inner .j-daily #mb-refresh:hover { color: var(--link); }
 .j-daily .spinning svg { animation: j-spin .65s linear infinite; }
 @keyframes j-spin { to { transform: rotate(360deg); } }
-.j-daily-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 24px; padding-top: 16px; }
-.j-daily-grid section { min-width: 0; }
-.j-daily-grid section + section { border-left: 1px solid var(--rule); padding-left: 24px; }
-.j-daily-grid [aria-live] { line-height: 2.3; min-height: 3lh; }
-.j-daily .mb-n { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.journal #content-inner .j-daily .mb-n:not(:hover) { color: var(--ink); }
-.j-daily .mb-n-m { display: none; }
+.journal #content-inner #mb-brief {
+  padding-top: 14px;
+  color: var(--ink);
+  font-size: 16px;
+  line-height: 2;
+  overflow-wrap: anywhere;
+}
+.journal #content-inner #mb-brief a {
+  color: var(--link);
+  text-decoration: underline;
+  text-underline-offset: .24em;
+  text-decoration-color: color-mix(in srgb, currentColor 50%, transparent);
+}
+.journal #content-inner #mb-brief a:hover { text-decoration-color: currentColor; }
 .j-eyebrow { font-size: 13px; letter-spacing: .1em; color: var(--gold); font-weight: 600; }
 .journal #content-inner .j-action { display: inline-block; color: var(--gold); margin-top: 22px; font-size: 15px; font-weight: 600; }
 .j-columns { display: grid; grid-template-columns: minmax(0,1fr) minmax(276px,29%); gap: var(--gap); margin-top: 36px; }
@@ -232,8 +238,6 @@ body.journal {
   .j-selection { border-left: 0; border-top: 1px solid var(--rule); padding: 14px 0 0; }
   .j-plot { --plot-height: 160px; }
   .j-record { grid-template-columns: 88px 62px minmax(0, 1fr) auto; gap: 12px; }
-  .j-daily-grid { column-gap: 15px; }
-  .j-daily-grid section + section { padding-left: 15px; }
   .j-cover { max-width: 190px; }
   .j-cover.poster { max-width: 95px; }
   .journal #nav #menus { gap: 3px; }
@@ -246,9 +250,7 @@ body.journal {
   .j-daily header { gap: 8px; font-size: 13px; padding-bottom: 8px; }
   .journal #content-inner .j-daily h1 { font-size: 19px; }
   .j-daily #mb-date { font-size: 12px; }
-  .j-daily-grid { grid-template-columns: minmax(0,1fr); gap: 12px; padding-top: 12px; }
-  .j-daily-grid section + section { padding: 10px 0 0; border: 0; border-top: 1px solid var(--rule); }
-  .j-daily-grid [aria-live] { line-height: 2.15; }
+  .journal #content-inner #mb-brief { padding-top: 10px; font-size: 15px; line-height: 1.9; }
   .j-lab-head { margin-bottom: 16px; }
   .j-overview { padding: 16px; gap: 20px; }
   .j-plot { margin: 26px 16px 28px 24px; }
