@@ -14,30 +14,7 @@ plans:
     tracks:
       - key: research
         axis_label: 文献支撑
-      - key: system
-        axis_label: 系统
     timeline:
-      - date: 2026-10-15
-        title: 一个最小的MDAgents系统
-        track: system
-        summary: 实现的代码完全体MDAgent
-        link: MDAgents-Minimal
-        label: MDAgents-Minimal
-        order: 0
-      - date: 2026-11-03
-        title: Prompt优化
-        track: system
-        summary: Coordination Mechanism Design
-        link: Coordination Mechanism Design
-        label: Coordination Mechanism Design
-        order: 1
-      - date: 2026-11-14
-        title: 安全性函数
-        track: system
-        summary: 程序输出相关函数和结果
-        link: Outputs
-        label: Outputs
-        order: 3
       - date: 2026-11-23
         title: RAG构建
         track: research
@@ -45,13 +22,6 @@ plans:
         link: 用于精神诊断的检索增强多智能体
         label: 用于精神诊断的检索增强多智能体-RAG参考
         order: 3
-      - date: 2026-11-26
-        title: Add_RAG
-        track: system
-        summary: 添加RAG功能
-        link: Add RAG
-        label: 添加RAG功能
-        order: 4
       - date: 2026-12-08
         title: 多科室临床任务和评测设计-系统架构参考
         track: research
@@ -59,11 +29,4 @@ plans:
         link: 多科室临床任务和评测设计-系统架构参考
         label: 多科室临床任务和评测设计-系统架构参考
         order: 5
-      - date: 2026-12-08
-        title: TyAgents
-        track: system
-        summary: 旨在阶段性汇报项目功能与进度
-        link: 阶段性汇报及下阶段目标
-        label: 阶段性汇报及下阶段目标
-        order: 6
     unlimited: true
