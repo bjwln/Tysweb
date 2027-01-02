@@ -120,10 +120,29 @@ function firstNum() {
   return null;
 }
 
-// 标题里的「第N集/话」集号(正片标记);没有则 null
+// 中文集号(「第九集」「第十一话」)转数字;解析不出返回 NaN
+const CN_DIGIT = { 零: 0, 〇: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
+const CN_UNIT = { 十: 10, 百: 100, 千: 1000 };
+function cnNum(s) {
+  let total = 0, num = 0, hasUnit = false;
+  for (const ch of String(s)) {
+    if (CN_DIGIT[ch] != null) num = CN_DIGIT[ch];
+    else if (CN_UNIT[ch]) { hasUnit = true; total += (num || 1) * CN_UNIT[ch]; num = 0; }
+    else return NaN;
+  }
+  return hasUnit || num !== 0 ? total + num : NaN;
+}
+
+// 标题里的「第N集/话」集号(正片标记,兼容阿拉伯与中文数字);没有则 null
 function epNo(title) {
-  const m = String(title == null ? '' : title).match(/第\s*(\d{1,4})\s*[集话]/);
-  const n = m ? Number(m[1]) : NaN;
+  const s = String(title == null ? '' : title);
+  const m = s.match(/第\s*(\d{1,4})\s*[集话]/);
+  if (m) {
+    const n = Number(m[1]);
+    return Number.isFinite(n) && n > 0 && n < 3000 ? n : null;
+  }
+  const c = s.match(/第\s*([零〇一二两三四五六七八九十百千]{1,6})\s*[集话]/);
+  const n = c ? cnNum(c[1]) : NaN;
   return Number.isFinite(n) && n > 0 && n < 3000 ? n : null;
 }
 
@@ -405,7 +424,7 @@ async function fetchTotal(link, fallbackTitle, syncUrl) {
 
   // 已看视频不在已抓到的投稿列表里时(动态通道只取最近 30 支/列表不完整),单独查它的标题认集号
   async function resolveWatchedEpisode(result, watchedBvid) {
-    if (!watchedBvid || result.episode != null) return
+    if (!watchedBvid || !result.episodic || result.episode != null) return
     const v = await viewVideo(watchedBvid)
     const n = v && epNo(v.title)
     if (n) result.episode = String(n)
@@ -582,13 +601,14 @@ async function fetchTotal(link, fallbackTitle, syncUrl) {
     const newest = archives[0]
 
     // 总数:优先认「第N集/话」强标记(连载UP);没有编号的杂谈型UP用投稿总数
-    let maxEp = null
+    let maxEp = null, numberedCount = 0
     for (const a of archives) {
       const n = epNo(a.title)
-      if (n != null && (maxEp == null || n > maxEp)) maxEp = n
+      if (n != null) { numberedCount++; if (maxEp == null || n > maxEp) maxEp = n }
     }
     const count = archives.length
-    const episodic = maxEp != null
+    // 只有零星几条带「第N集」的杂谈型UP(如偶尔发两集系列)仍按投稿数统计,避免总数被压成 2
+    const episodic = maxEp != null && (count <= 3 ? true : numberedCount >= 2 && numberedCount / count >= 0.5)
     // 最新视频简介只给连载UP(有「第N集」编号,简介=这一集的剧情)留着更新卡片介绍;
     // 无编号的杂谈型UP每条视频的简介是它自己的文案,拿来当介绍会把手写的UP介绍冲掉
     const latest_desc = episodic ? String(newest.desc || '').replace(/\s+/g, ' ').trim().slice(0, 300) : ''
@@ -610,7 +630,7 @@ async function fetchTotal(link, fallbackTitle, syncUrl) {
     // 花絮/杂谈这类无编号投稿,序号和「第N集」不是一回事,不能混着写进「看完」
     const wi = watchedBvid ? archives.findIndex(a => a.bvid === watchedBvid) : -1
     if (wi >= 0) {
-      const we = epNo(archives[wi].title)
+      const we = episodic ? epNo(archives[wi].title) : null
       if (we != null) result.episode = String(we)
       else if (!episodic && complete) result.episode = String(count - wi)
     }
@@ -685,7 +705,7 @@ function extractSpaceMid(url) {
 
 function cleanEpTitle(rawTitle) {
   const s = String(rawTitle || '').trim();
-  const stripped = s.replace(/^[【\[]?第\s*\d+\s*[集话][】\]]?[，,：:\s\-—]*/, '').trim();
+  const stripped = s.replace(/^[【\[]?第\s*(?:\d{1,4}|[零〇一二两三四五六七八九十百千]{1,6})\s*[集话][】\]]?[，,：:\s\-—]*/, '').trim();
   return stripped || s;
 }
 
@@ -764,7 +784,7 @@ async function fetchEpisodes(opts) {
     if (!real.length) real = rawRows;
 
     // 判断是否「纯 UP 主(只显示视频标题)」还是「带集号的连载UP(如元武帝虾仁/我在大明那些年)」
-    const explicitUp = category === 'UP主' || !!linkMid;
+    const explicitUp = category === 'UP主';
     const isComp = a => /一口气看完|合集/.test(String(a.title || '')) || /第\s*\d+\s*[-~～到至]\s*\d+\s*[集话]/.test(String(a.title || ''));
     const numberedCount = real.filter(a => !isComp(a) && epNo(a.title) != null).length;
     const episodic = !explicitUp && (numberedCount >= 2 || (real.length <= 3 && numberedCount >= 1));
@@ -780,7 +800,7 @@ async function fetchEpisodes(opts) {
         const cleaned = cleanEpTitle(raw);
         return {
           ep: String(n),
-          title: cleaned === raw && /^第\s*\d+\s*[集话]$/.test(raw) ? '' : cleaned,
+          title: cleaned === raw && /^第\s*(?:\d{1,4}|[零〇一二两三四五六七八九十百千]{1,6})\s*[集话]$/.test(raw) ? '' : cleaned,
           rawTitle: raw,
           url: 'https://www.bilibili.com/video/' + a.bvid,
           bvid: a.bvid,
